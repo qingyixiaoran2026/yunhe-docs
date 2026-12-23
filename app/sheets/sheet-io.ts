@@ -1,6 +1,6 @@
 import { readSheet } from "read-excel-file/browser";
 import writeXlsxFile, { type Row } from "write-excel-file/browser";
-import { cellName, displayValue } from "./formula";
+import { cellName, displayValue, type FormulaCache, type FormulaLookup } from "./formula";
 
 type CellLike = { value: string } | undefined;
 type CellMap = Record<string, CellLike>;
@@ -18,9 +18,9 @@ function safeFilename(name: string) {
   return (name || "表格").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 80) || "表格";
 }
 
-function sheetMatrix(cols: number, rows: number, cells: CellMap): string[][] {
-  const lookup = (cell: string) => cells[cell]?.value;
-  const cache = new Map<string, number | null>();
+function sheetMatrix(cols: number, rows: number, cells: CellMap, lookupOverride?: FormulaLookup): string[][] {
+  const lookup: FormulaLookup = lookupOverride ?? ((cell: string) => cells[cell]?.value);
+  const cache: FormulaCache = new Map();
   return Array.from({ length: rows }, (_, row) =>
     Array.from({ length: cols }, (_, col) => {
       const cell = cellName(col, row);
@@ -84,16 +84,16 @@ export function parseCsvMatrix(rawText: string, maxRows = 200, maxCols = 26): st
   return rows;
 }
 
-export async function downloadSheetExcel(name: string, cols: number, rows: number, cells: CellMap) {
-  const matrix: Row[] = sheetMatrix(cols, rows, cells).map((line) =>
+export async function downloadSheetExcel(name: string, cols: number, rows: number, cells: CellMap, lookup?: FormulaLookup) {
+  const matrix: Row[] = sheetMatrix(cols, rows, cells, lookup).map((line) =>
     line.map((text) => (text ? text : null)),
   );
   const blob = await writeXlsxFile(matrix, { sheet: "Sheet1" }).toBlob();
   download(blob, safeFilename(name) + ".xlsx");
 }
 
-export function downloadSheetCsv(name: string, cols: number, rows: number, cells: CellMap) {
-  const csv = sheetMatrix(cols, rows, cells)
+export function downloadSheetCsv(name: string, cols: number, rows: number, cells: CellMap, lookup?: FormulaLookup) {
+  const csv = sheetMatrix(cols, rows, cells, lookup)
     .map((line) => line.map(escapeCsvCell).join(","))
     .join("\n");
   download(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }), safeFilename(name) + ".csv");
