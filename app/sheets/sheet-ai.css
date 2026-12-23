@@ -1,3 +1,4 @@
+.sheet-ai-overlay{position:fixed;inset:0;z-index:80;background:#233c3245;display:flex;align-items:center;justify-content:center;padding:20px;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif}
 .sheet-ai-panel{width:min(520px,100%);max-height:calc(100dvh - 40px);overflow:auto;background:#fff;border-radius:14px;box-shadow:0 24px 80px #1b3b2f2e;padding:20px 22px 22px;display:flex;flex-direction:column;gap:11px;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;color:#2c3a33}
 .sheet-ai-panel>header{display:flex;align-items:center;justify-content:space-between}
 .sheet-ai-panel>header h2{display:flex;align-items:center;gap:8px;margin:0;font-size:15px;font-weight:600;color:#2c8566}

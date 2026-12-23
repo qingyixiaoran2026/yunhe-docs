@@ -36,7 +36,7 @@ export default function SheetAiPanel({ id, context, canEdit, onClose, onInsert, 
     }
   }
 
-  return <div className="doc-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className="sheet-ai-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="sheet-ai-panel" role="dialog" aria-modal="true" aria-label="AI 生成公式">
       <header>
         <h2><Sparkles size={17} />AI 生成公式</h2>
