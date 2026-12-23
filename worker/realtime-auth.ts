@@ -51,7 +51,14 @@ export async function resolveRealtimePrincipal(
   )
     .bind(userId, fileId)
     .first<{ role: RealtimeRole }>();
-  return row ? { userId, role: row.role } : null;
+  if (row) return { userId, role: row.role };
+  // 通过可编辑/指定人分享链接获得单文件访问权的站外用户
+  const shared = await env.DB.prepare(
+    "SELECT a.role AS role FROM shared_file_access a JOIN files f ON f.id = a.file_id WHERE a.file_id = ? AND a.user_id = ? AND f.trashed = 0 AND (a.expires_at IS NULL OR a.expires_at > ?) LIMIT 1",
+  )
+    .bind(fileId, userId, new Date().toISOString())
+    .first<{ role: RealtimeRole }>();
+  return shared ? { userId, role: shared.role } : null;
 }
 
 export async function resolveRealtimeRole(

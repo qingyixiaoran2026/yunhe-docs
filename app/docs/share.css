@@ -52,3 +52,10 @@
 .share-public-days{width:64px;height:32px;border:1px solid #dfe8e1;border-radius:6px;padding:0 6px;font-size:12px;background:#fff}
 .share-public-password{min-width:0;flex:1;height:32px;border:1px solid #dfe8e1;border-radius:6px;padding:0 9px;font-size:12px;background:#fff}
 .share-public-create{flex-wrap:wrap}
+
+/* ===== 分享链接高级选项 ===== */
+.share-public-email{min-width:0;flex:1;height:32px;border:1px solid #dfe8e1;border-radius:6px;padding:0 9px;font-size:12px;background:#fff}
+.share-public-options{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%}
+.share-public-options label{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#5d7767;white-space:nowrap}
+.share-public-options button{margin-left:auto}
+.share-public-watermark{min-width:0;flex:1;height:30px;border:1px solid #dfe8e1;border-radius:6px;padding:0 8px;font-size:11.5px;background:#fff}
