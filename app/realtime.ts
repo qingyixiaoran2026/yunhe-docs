@@ -1,20 +1,31 @@
 export type RealtimeConnection = { send: () => void; close: () => void };
 export type RealtimeStatus = "connecting" | "open" | "closed";
+export type RealtimeMessage = { type?: string; [key: string]: unknown };
+// message 为 null 表示连接刚建立，需要一次完整同步；其余为服务端推送的增量消息。
+export type RealtimeHandler = (message: RealtimeMessage | null) => void;
 
-// 客户端只负责“有变更”的通知；真正的正文仍由轮询/Yjs 拉取，
-// 离线或页面退到后台时自动暂停重连，恢复联网或切回前台时立刻重连。
-export function connectRealtime(fileId: string, onChange: () => void, onStatus?: (status: RealtimeStatus) => void): RealtimeConnection {
+const IMMEDIATE_TYPES = new Set(["cells", "presence"]);
+
+// 客户端监听服务端广播：文档仍以“有变更”通知触发 Yjs 拉取，
+// 表格则直接消费 cells / presence 增量消息。离线或页面退到后台时
+// 自动暂停重连，恢复联网或切回前台时立刻重连。
+export function connectRealtime(fileId: string, onChange: RealtimeHandler, onStatus?: (status: RealtimeStatus) => void): RealtimeConnection {
   let socket: WebSocket | null = null;
   let closed = false;
   let revoked = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retry = 0;
   let last = 0;
-  const fire = () => {
+  const fire = (message: RealtimeMessage | null) => {
+    // 连接建立（null）与表格增量消息不节流，避免丢失重同步或增量导致版本断层
+    if (message === null || (message && IMMEDIATE_TYPES.has(String(message.type)))) {
+      onChange(message);
+      return;
+    }
     const now = Date.now();
     if (now - last < 200) return;
     last = now;
-    onChange();
+    onChange(message);
   };
   const canConnectNow = () => {
     if (closed || revoked) return false;
@@ -44,9 +55,18 @@ export function connectRealtime(fileId: string, onChange: () => void, onStatus?:
     socket.onopen = () => {
       retry = 0;
       onStatus?.("open");
-      fire();
+      fire(null);
     };
-    socket.onmessage = () => fire();
+    socket.onmessage = (event) => {
+      let message: RealtimeMessage | null = null;
+      try {
+        const parsed = JSON.parse(String(event.data));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) message = parsed as RealtimeMessage;
+      } catch {
+        message = null;
+      }
+      fire(message);
+    };
     socket.onerror = () => {
       onStatus?.("closed");
     };

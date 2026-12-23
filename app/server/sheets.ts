@@ -58,7 +58,22 @@ export function validRows(value: unknown): number {
   return dimension(value, SHEET_MIN_ROWS, SHEET_MAX_ROWS, "行数");
 }
 
-export type SheetRow = { cols: number; rows: number; updated_at: string };
+export type SheetRow = { cols: number; rows: number; updated_at: string; rev?: number };
+
+// 浏览器标签页级别的协作标识（与文档 presence 使用相同的 UUID 形式）。
+export function validClientId(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value)) return null;
+  return value;
+}
+
+// 可选乐观并发令牌：客户端提交写入时带上它所看到的单元格版本号。
+export function optionalBaseRev(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 1_000_000_000) {
+    throw new HttpError(400, "baseRev 无效。");
+  }
+  return value;
+}
 
 export type SheetNumberFormat = "general" | "number" | "percent" | "currency";
 export type SheetStyle = { bold?: boolean; italic?: boolean; color?: string | null; background?: string | null; align?: "left" | "center" | "right"; numberFormat?: SheetNumberFormat; border?: boolean };
