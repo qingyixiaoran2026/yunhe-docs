@@ -174,6 +174,7 @@ export default function HistoryPanel({id,editor,canEdit,onClose,onNotice}:{id:st
   const [compare,setCompare]=useState<CompareResult|null>(null);
   const [comparing,setComparing]=useState(false);
   const [compareError,setCompareError]=useState("");
+  const [timelineIndex,setTimelineIndex]=useState<number|null>(null);
 
   const fetchVersions=useCallback(async()=>{
     const data=await apiRequest<{versions:HistoryVersion[]}>("/api/documents/"+id+"/versions?limit=30");
@@ -207,6 +208,17 @@ export default function HistoryPanel({id,editor,canEdit,onClose,onNotice}:{id:st
       setError(cause instanceof Error?cause.message:"版本内容读取失败");
     }finally{setReading(false);}
   },[fetchDetail]);
+
+  // 时间轴按时间正序排列（左最早、右最新），拖动结束后稍作防抖再读取所选版本详情
+  const chronological=useMemo(()=>[...versions].reverse(),[versions]);
+  const timelineValue=Math.max(0,chronological.findIndex(item=>item.id===selected?.id));
+  useEffect(()=>{
+    if(timelineIndex===null)return;
+    const version=chronological[timelineIndex];
+    if(!version||version.id===selected?.id)return;
+    const timer=setTimeout(()=>{void open(version);},180);
+    return()=>clearTimeout(timer);
+  },[timelineIndex,chronological,selected?.id,open]);
 
   const currentText=useCallback(()=>{
     if(!editor)return "";
@@ -390,6 +402,12 @@ export default function HistoryPanel({id,editor,canEdit,onClose,onNotice}:{id:st
             </>
             :<div className="history-empty"><GitCompareArrows size={26}/><p>在左侧和右侧各选择一个版本开始对比。</p></div>}
         </div>:<div className="history-preview">
+          {chronological.length>0&&<div className="history-timeline" role="group" aria-label="历史版本时间轴">
+            <div className="history-timeline-head"><span>最早</span><strong>{selected?selected.label||formatVersionTime(selected.createdAt):"拖动选择版本"}</strong><span>最新</span></div>
+            <input type="range" aria-label="拖动时间轴选择历史版本" min={0} max={Math.max(0,chronological.length-1)} step={1} value={Math.min(timelineIndex??timelineValue,Math.max(0,chronological.length-1))} onChange={event=>setTimelineIndex(Number(event.target.value))}/>
+            <div className="history-timeline-scale"><time>{formatVersionTime(chronological[0].createdAt)}</time><time>{formatVersionTime(chronological[chronological.length-1].createdAt)}</time></div>
+            <small>拖动时间轴选择任意历史版本，下方会显示该版本正文，并可一键恢复到这一版。</small>
+          </div>}
           {reading?<div className="history-empty"><LoaderCircle size={22} className="spin"/><p>正在读取版本内容…</p></div>
             :selected?<>
               <div className="history-preview-head">
