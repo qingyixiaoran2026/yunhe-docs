@@ -1,8 +1,8 @@
 import { DOCUMENT_MIME } from "./documents";
 import { renderStoredDocumentHtmlAsyncImages } from "./document-html";
 import { cellPosition, columnLabel, type SheetNumberFormat, type SheetRow } from "./sheets";
-import { ensurePages, mergeFilter, pageFilter, pickPage, stripPageCell } from "./sheet-pages";
-import { displayValue, formatCellDisplay } from "../sheets/formula";
+import { ensurePages, mergeFilter, pageCellKey, pageFilter, pickPage, stripPageCell } from "./sheet-pages";
+import { displayValue, formatCellDisplay, type FormulaCache, type FormulaLookup } from "../sheets/formula";
 import { chunkArray } from "./sql-chunks";
 
 type Bucket = { get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null> };
@@ -106,8 +106,22 @@ export async function buildSheetPdfHtml(db: D1Database, fileId: string, pageId?:
     }>();
 
   const cells = new Map(rows.results.map((cell) => [stripPageCell(fileId, page.id, cell.cell) || cell.cell, cell]));
-  const lookup = (ref: string) => cells.get(ref)?.value;
-  const formulaCache = new Map<string, number | null>();
+  // 跨工作表公式：一次性读取本表格全部工作表的单元格，按工作表名解析 "Sheet2!A1" 引用
+  const allValues = new Map<string, string>();
+  const everyCell = await db.prepare("SELECT cell, value FROM sheet_cells WHERE file_id = ?").bind(fileId).all<{ cell: string; value: string }>();
+  for (const row of everyCell.results) allValues.set(row.cell, row.value);
+  const pageByName = new Map(pages.map((item) => [item.name.trim().toLowerCase(), item]));
+  const lookup: FormulaLookup = (ref: string) => {
+    const bang = ref.lastIndexOf("!");
+    if (bang < 0) return cells.get(ref)?.value;
+    const sheetName = ref.slice(0, bang).trim().toLowerCase();
+    const cellRef = ref.slice(bang + 1);
+    const target = pageByName.get(sheetName);
+    if (!target) return "#REF!";
+    if (target.id === page.id) return cells.get(cellRef)?.value;
+    return allValues.get(pageCellKey(fileId, target.id, cellRef));
+  };
+  const formulaCache: FormulaCache = new Map();
 
   const mergeRows = await db
     .prepare("SELECT start_cell, end_cell FROM sheet_merges WHERE file_id = ? AND " + mFilter.where)
@@ -152,7 +166,7 @@ export async function buildSheetPdfHtml(db: D1Database, fileId: string, pageId?:
       if (covered.has(ref)) continue;
       const cell = cells.get(ref);
       const raw = cell?.value ?? "";
-      const evaluated = displayValue(ref, raw, lookup, formulaCache);
+      const evaluated = displayValue(ref, raw, lookup, formulaCache, page.name);
       const numFmt = (["general", "number", "percent", "currency"].includes(cell?.number_format || "")
         ? cell?.number_format
         : "general") as SheetNumberFormat;

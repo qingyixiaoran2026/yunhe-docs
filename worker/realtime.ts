@@ -22,7 +22,19 @@ export class RealtimeHub {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.endsWith("/notify")) {
-      const message = JSON.stringify({ type: "changed", at: Date.now() });
+      // 默认广播“有变更”通知；表格等接口可附带增量消息（如 cells / presence）。
+      let message = JSON.stringify({ type: "changed", at: Date.now() });
+      try {
+        const raw = (await request.text()).trim();
+        if (raw && raw.length <= 262_144) {
+          const parsed = JSON.parse(raw) as { type?: unknown };
+          if (parsed && typeof parsed === "object" && typeof parsed.type === "string") {
+            message = JSON.stringify({ ...parsed, at: Date.now() });
+          }
+        }
+      } catch {
+        // 非法消息退回通用通知
+      }
       for (const socket of this.sockets.keys()) {
         try {
           socket.send(message);
@@ -100,11 +112,21 @@ export class RealtimeHub {
   }
 }
 
-export async function notifyRealtime(namespace: DurableObjectNamespace | undefined, fileId: string) {
+export async function notifyRealtime(
+  namespace: DurableObjectNamespace | undefined,
+  fileId: string,
+  message?: Record<string, unknown>,
+) {
   if (!namespace) return;
   try {
     const id = namespace.idFromName(fileId);
-    await namespace.get(id).fetch(new Request("https://realtime/notify", { method: "POST" }));
+    await namespace.get(id).fetch(
+      new Request("https://realtime/notify", {
+        method: "POST",
+        headers: message ? { "Content-Type": "application/json" } : undefined,
+        body: message ? JSON.stringify(message) : undefined,
+      }),
+    );
   } catch {
     // 实时通知失败不影响主流程
   }

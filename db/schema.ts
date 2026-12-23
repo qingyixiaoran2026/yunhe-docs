@@ -57,6 +57,8 @@ export const comments = sqliteTable("comments", {
   parentId: text("parent_id"),
   resolvedAt: text("resolved_at"),
   anchorText: text("anchor_text"),
+  anchorStart: text("anchor_start"),
+  anchorEnd: text("anchor_end"),
   createdAt: text("created_at").notNull(),
 }, (t) => [index("comments_file_idx").on(t.fileId), index("comments_parent_idx").on(t.parentId)]);
 
@@ -134,11 +136,24 @@ export const shareLinks = sqliteTable("share_links", {
   fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
   workspaceId: text("workspace_id").notNull(),
   role: text("role").notNull().default("viewer"),
+  inviteEmail: text("invite_email"),
+  watermark: text("watermark"),
+  allowCopy: integer("allow_copy").notNull().default(1),
   createdBy: text("created_by").notNull().references(() => users.id),
   expiresAt: text("expires_at"),
   passwordHash: text("password_hash"),
   createdAt: text("created_at").notNull(),
 }, t => [index("share_links_file_idx").on(t.fileId)]);
+
+// 通过“可编辑/指定人分享链接”获得单文件访问权的站外用户；权限仅作用于该文件。
+export const sharedFileAccess = sqliteTable("shared_file_access", {
+  fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  linkTokenHash: text("link_token_hash").notNull(),
+  role: text("role").notNull().default("viewer"),
+  expiresAt: text("expires_at"),
+  createdAt: text("created_at").notNull(),
+}, t => [primaryKey({ columns: [t.fileId, t.userId] }), index("shared_file_access_user_idx").on(t.userId, t.expiresAt)]);
 
 export const userCredentials = sqliteTable("user_credentials", {
   userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
@@ -174,6 +189,7 @@ export const sheets = sqliteTable("sheets", {
   fileId: text("file_id").primaryKey().references(() => files.id, { onDelete: "cascade" }),
   cols: integer("cols").notNull().default(12),
   rows: integer("rows").notNull().default(30),
+  rev: integer("rev").notNull().default(0),
   updatedAt: text("updated_at").notNull(),
 });
 
@@ -188,8 +204,19 @@ export const sheetCells = sqliteTable("sheet_cells", {
   align: text("align").notNull().default("left"),
   numberFormat: text("number_format").notNull().default("general"),
   border: integer("border").notNull().default(0),
+  rev: integer("rev").notNull().default(0),
   updatedAt: text("updated_at").notNull(),
 }, t => [primaryKey({ columns: [t.fileId, t.cell] }), index("sheet_cells_file_idx").on(t.fileId)]);
+
+export const sheetPresence = sqliteTable("sheet_presence", {
+  fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  clientId: text("client_id").notNull(),
+  lastSeen: text("last_seen").notNull(),
+  pageId: text("page_id").notNull(),
+  cell: text("cell").notNull(),
+  endCell: text("end_cell"),
+}, t => [primaryKey({ columns: [t.fileId, t.userId, t.clientId] }), index("sheet_presence_seen_idx").on(t.fileId, t.lastSeen)]);
 
 export const sheetMerges = sqliteTable("sheet_merges", {
   fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
@@ -211,6 +238,15 @@ export const sheetPages = sqliteTable("sheet_pages", {
   charts: text("charts").notNull().default("[]"),
   pivot: text("pivot").notNull().default(""),
 }, (t) => [uniqueIndex("sheet_pages_file_name_idx").on(t.fileId, sql`${t.name} COLLATE NOCASE`), index("sheet_pages_file_idx").on(t.fileId, t.position)]);
+
+// 空间级 AI 助手配置：API Key 只保存在服务端，接口从不回传明文。
+export const aiSettings = sqliteTable("ai_settings", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  baseUrl: text("base_url").notNull(),
+  model: text("model").notNull(),
+  apiKey: text("api_key").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
 
 export const pdfJobs = sqliteTable("pdf_jobs", {
   id: text("id").primaryKey(),

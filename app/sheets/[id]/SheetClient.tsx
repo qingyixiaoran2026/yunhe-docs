@@ -1,11 +1,12 @@
 "use client";
 import {lazy,memo,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {AlertCircle,AlignCenter,AlignLeft,AlignRight,ArrowDown,ArrowLeft,ArrowUp,Bold,CheckCheck,ClipboardPaste,Columns3,Copy,Download,Eye,FileSpreadsheet,Italic,LoaderCircle,PaintBucket,Palette,Pin,Printer,Redo2,RefreshCw,Rows3,Search,Table,Undo2,Upload,X} from "lucide-react";
-import {cellName,columnLabel,displayValue,formatCellDisplay,type CellNumberFormat} from "../formula";
+import {AlertCircle,AlignCenter,AlignLeft,AlignRight,ArrowDown,ArrowLeft,ArrowUp,Bold,CheckCheck,ClipboardPaste,Columns3,Copy,Download,Eye,FileSpreadsheet,Italic,LoaderCircle,PaintBucket,Palette,Pin,Printer,Redo2,RefreshCw,Rows3,Search,Sparkles,Table,Undo2,Upload,X} from "lucide-react";
+import {cellName,columnLabel,displayValue,formatCellDisplay,referencedSheets,type CellNumberFormat,type FormulaCache,type FormulaLookup} from "../formula";
 import {conditionalMatches,type ConditionalRule,type ValidationRule} from "../sheet-rules";
 import {type SheetChart} from "../sheet-charts";
 import {type PivotConfig} from "../sheet-pivot";
-import {connectRealtime,type RealtimeConnection,type RealtimeStatus} from "../../realtime";
+import {loadSheetQueue,saveSheetQueue,enqueueSheetWrite,removeSheetWrite,queuedValuesForPage,type QueuedCellWrite} from "../offline-queue";
+import {connectRealtime,type RealtimeConnection,type RealtimeMessage,type RealtimeStatus} from "../../realtime";
 import {downloadPdfJob} from "../../pdf-client";
 import {createDesktopPdfBlob,hasDesktopPdfExport} from "../../desktop-bridge";
 import ActionDialog, {type ActionDialogSpec} from "../../ActionDialog";
@@ -14,16 +15,36 @@ import "../sheet.css";
 const SheetRulesPanel = lazy(() => import("../SheetRulesPanel"));
 const SheetChartsPanel = lazy(() => import("../SheetChartsPanel"));
 const SheetPivotPanel = lazy(() => import("../SheetPivotPanel"));
+const SheetAiPanel = lazy(() => import("../SheetAiPanel"));
 
 type Role = "owner" | "editor" | "viewer";
 type SheetPage = { id: string; name: string; cols: number; rows: number };
-type SheetMeta = { id: string; name: string; cols: number; rows: number; updatedAt: string; role: Role; pageId: string; pageName: string; pages: SheetPage[] };
+type SheetMeta = { id: string; name: string; cols: number; rows: number; rev: number; updatedAt: string; role: Role; pageId: string; pageName: string; pages: SheetPage[] };
 type CellAlign = "left" | "center" | "right";
-type SheetCell = { value: string; updatedAt: string; bold: boolean; italic: boolean; color: string | null; background: string | null; align: CellAlign; numberFormat: CellNumberFormat; border: boolean };
+type SheetCell = { value: string; updatedAt: string; bold: boolean; italic: boolean; color: string | null; background: string | null; align: CellAlign; numberFormat: CellNumberFormat; border: boolean; rev: number };
 type Merge = { start: string; end: string };
-type Snapshot = { sheet: SheetMeta; cells: { cell: string; value: string; bold?: boolean; italic?: boolean; color?: string | null; background?: string | null; align?: string; numberFormat?: string; border?: boolean; updatedAt: string }[]; merges?: Merge[]; conditional?: ConditionalRule[]; validations?: ValidationRule[]; charts?: SheetChart[]; pivot?: PivotConfig | null };
+type Snapshot = { sheet: SheetMeta; cells: { cell: string; value: string; bold?: boolean; italic?: boolean; color?: string | null; background?: string | null; align?: string; numberFormat?: string; border?: boolean; rev?: number; updatedAt: string }[]; merges?: Merge[]; conditional?: ConditionalRule[]; validations?: ValidationRule[]; charts?: SheetChart[]; pivot?: PivotConfig | null; presence?: PresenceEntry[]; selfUserId?: string };
+type PresenceEntry = { userId: string; name: string; pageId: string; cell: string; endCell: string | null; lastSeen: string; clientCount: number };
+type CellDelta = { cell: string; value: string; updatedAt: string; rev: number };
+type CellsMessage = { type: "cells"; pageId: string; rev: number; cells: CellDelta[]; by?: { userId: string; name: string }; clientId?: string | null };
+type PresenceMessage = { type: "presence"; pageId: string; presence: PresenceEntry[] };
 type Selection = { col: number; row: number };
-type EditState = { cell: string; col: number; row: number; draft: string };
+type EditState = { cell: string; col: number; row: number; draft: string; rev: number };
+const PEER_COLORS = ["#2563eb", "#db2777", "#059669", "#d97706", "#7c3aed", "#0891b2", "#dc2626", "#65a30d"];
+function peerColor(userId: string) {
+  let hash = 0;
+  for (let index = 0; index < userId.length; index += 1) hash = (hash * 31 + userId.charCodeAt(index)) | 0;
+  return PEER_COLORS[Math.abs(hash) % PEER_COLORS.length];
+}
+function blankCell(): SheetCell {
+  return { value: "", updatedAt: "", bold: false, italic: false, color: null, background: null, align: "left", numberFormat: "general", border: false, rev: 0 };
+}
+class OfflineQueuedError extends Error {}
+function isOfflineFailure(error: unknown) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  if (error instanceof TypeError) return true;
+  return error instanceof Error && /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(error.message);
+}
 type FatalError = { kind: "auth" | "missing" | "network"; message: string };
 type Direction = "up" | "down" | "left" | "right";
 
@@ -42,26 +63,35 @@ function normalizeCell(item: Snapshot["cells"][number]): SheetCell {
     align: (item.align === "center" || item.align === "right" ? item.align : "left") as CellAlign,
     numberFormat: (["number", "percent", "currency"].includes(String(item.numberFormat)) ? item.numberFormat : "general") as CellNumberFormat,
     border: Boolean(item.border),
+    rev: Number(item.rev ?? 0),
   };
 }
 
-function mergeCells(previous: Record<string, SheetCell>, incoming: Snapshot["cells"], inflight: Set<string>, editingCell: string | null) {
+// 版本号优先：rev 更大的写入更新；旧数据（rev 均为 0）回退到 updatedAt 比较。
+function cellIsNewer(a: { rev?: number; updatedAt?: string }, b: { rev?: number; updatedAt?: string }) {
+  const revA = Number(a.rev ?? 0), revB = Number(b.rev ?? 0);
+  if (revA !== revB) return revA > revB;
+  return Boolean(a.updatedAt && b.updatedAt && a.updatedAt > b.updatedAt);
+}
+
+function mergeCells(previous: Record<string, SheetCell>, incoming: Snapshot["cells"], inflight: Set<string>, editingCell: string | null, snapshotRev = 0) {
   const next: Record<string, SheetCell> = {};
   const incomingCells = new Set(incoming.map((item) => item.cell));
   for (const [cell, local] of Object.entries(previous)) {
-    if (!incomingCells.has(cell) && (inflight.has(cell) || cell === editingCell)) next[cell] = local;
+    // 保留：正在保存/编辑中的本地值，以及快照之后才通过增量消息到达的更新版本
+    if (!incomingCells.has(cell) && (inflight.has(cell) || cell === editingCell || local.rev > snapshotRev)) next[cell] = local;
   }
   for (const item of incoming) {
     if (item.cell === editingCell || inflight.has(item.cell)) continue;
     const local = previous[item.cell];
-    if (local && local.updatedAt && item.updatedAt && local.updatedAt > item.updatedAt) next[item.cell] = local;
+    if (local && cellIsNewer(local, item)) next[item.cell] = local;
     else next[item.cell] = normalizeCell(item);
   }
   const previousKeys = Object.keys(previous);
   const nextKeys = Object.keys(next);
   if (previousKeys.length === nextKeys.length && nextKeys.every((cell) => {
     const a = previous[cell], b = next[cell];
-    return a && b && a.value === b.value && a.updatedAt === b.updatedAt && a.bold === b.bold && a.italic === b.italic && a.color === b.color && a.background === b.background && a.align === b.align && a.numberFormat === b.numberFormat && a.border === b.border;
+    return a && b && a.value === b.value && a.updatedAt === b.updatedAt && a.rev === b.rev && a.bold === b.bold && a.italic === b.italic && a.color === b.color && a.background === b.background && a.align === b.align && a.numberFormat === b.numberFormat && a.border === b.border;
   })) return previous;
   return next;
 }
@@ -82,9 +112,25 @@ function escapeCsvCell(value: string) {
   return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
 }
 
-function downloadSheetCsvPure(name: string, cols: number, rows: number, cells: Record<string, SheetCell>) {
-  const lookup = (cell: string) => cells[cell]?.value;
-  const cache = new Map<string, number | null>();
+type OtherSheetCells = Record<string, Record<string, { value: string }>>;
+
+// 公式查询：无前缀按当前工作表查；"其它表!A1" 按工作表名（不区分大小写）命中当前页或其他页缓存。
+function buildSheetLookup(cells: Record<string, SheetCell>, pageName: string, pages: SheetPage[], otherCells: OtherSheetCells): FormulaLookup {
+  return (ref: string) => {
+    const bang = ref.lastIndexOf("!");
+    if (bang < 0) return cells[ref]?.value;
+    const sheetName = ref.slice(0, bang).trim().toLowerCase();
+    const cellRef = ref.slice(bang + 1);
+    const target = pages.find((page) => page.name.trim().toLowerCase() === sheetName);
+    if (!target) return "#REF!";
+    if (target.name === pageName) return cells[cellRef]?.value;
+    return otherCells[target.id]?.[cellRef]?.value;
+  };
+}
+
+function downloadSheetCsvPure(name: string, cols: number, rows: number, cells: Record<string, SheetCell>, lookupOverride?: FormulaLookup) {
+  const lookup: FormulaLookup = lookupOverride ?? ((cell: string) => cells[cell]?.value);
+  const cache: FormulaCache = new Map();
   const lines: string[] = [];
   for (let row = 0; row < rows; row += 1) {
     const line: string[] = [];
@@ -122,6 +168,8 @@ type GridCellProps = {
   isSelected: boolean;
   isActive: boolean;
   readOnly: boolean;
+  peerActive?: { name: string; color: string };
+  peerOutline?: string;
   onSelect: (col: number, row: number, shiftKey: boolean, target: HTMLDivElement) => void;
   onStartEdit: (cell: string, col: number, row: number) => void;
   onCellKeyDown: (event: React.KeyboardEvent<HTMLDivElement>, col: number, row: number, cell: string) => void;
@@ -147,6 +195,8 @@ const GridCell = memo(function GridCell({
   isSelected,
   isActive,
   readOnly,
+  peerActive,
+  peerOutline,
   onSelect,
   onStartEdit,
   onCellKeyDown,
@@ -156,7 +206,10 @@ const GridCell = memo(function GridCell({
 }: GridCellProps) {
   const raw = style?.value ?? "";
   const bg = condBg || style?.background || undefined;
-  const tdStyle = bg || style?.border ? { background: bg, border: style?.border ? "1px solid #7fa38f" : undefined } : undefined;
+  const tdStyle = {
+    ...(bg || style?.border ? { background: bg, border: style?.border ? "1px solid #7fa38f" : undefined } : {}),
+    ...(peerActive ? { boxShadow: "inset 0 0 0 2px " + peerActive.color } : peerOutline ? { boxShadow: "inset 0 0 0 1px " + peerOutline } : {}),
+  };
   const inline = {
     fontWeight: condBold ? 700 : style?.bold ? 700 : 400,
     fontStyle: style?.italic ? "italic" : "normal",
@@ -167,7 +220,7 @@ const GridCell = memo(function GridCell({
     <td
       rowSpan={rowSpan}
       colSpan={colSpan}
-      className={(isSelected ? "selected " : "") + (isActive ? "active " : "") + (raw.startsWith("=") ? "has-formula " : "") + (isMerged ? "merged" : "")}
+      className={(isSelected ? "selected " : "") + (isActive ? "active " : "") + (raw.startsWith("=") ? "has-formula " : "") + (isMerged ? "merged " : "") + (peerActive ? "peer-active" : peerOutline ? "peer-range" : "")}
       style={tdStyle}
     >
       {isEditing ? (
@@ -200,6 +253,7 @@ const GridCell = memo(function GridCell({
           onKeyDown={(event) => onCellKeyDown(event, col, row, cell)}
         >
           <span>{display}</span>
+          {peerActive && <span className="sheet-peer-tag" style={{ background: peerActive.color }} aria-label={peerActive.name + " 正在此处"}>{peerActive.name}</span>}
         </div>
       )}
     </td>
@@ -216,6 +270,14 @@ function SheetEditor({ id }: { id: string }) {
   const activePageRef = useRef<string | null>(activePageId);
   const realtimeRef = useRef<RealtimeConnection | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>("closed");
+  const [clientId] = useState(() => (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : ""));
+  const clientIdRef = useRef(clientId);
+  const sheetRevRef = useRef(0);
+  const [selfUserId, setSelfUserId] = useState("");
+  const [presence, setPresence] = useState<PresenceEntry[]>([]);
+  const presenceFpRef = useRef("");
+  const [pageCells, setPageCells] = useState<OtherSheetCells>({});
+  const pendingPagesRef = useRef<Set<string>>(new Set());
   const loadRef = useRef<((silent: boolean, page?: string | null) => Promise<void>) | null>(null);
   const pdfAbortRef = useRef<AbortController | null>(null);
   const [dialogSpec, setDialogSpec] = useState<ActionDialogSpec | null>(null);
@@ -233,6 +295,7 @@ function SheetEditor({ id }: { id: string }) {
   const [rulesMode, setRulesMode] = useState<"conditional"|"validation"|null>(null);
   const [charts, setCharts] = useState<SheetChart[]>([]);
   const [chartsMode, setChartsMode] = useState(false);
+  const [aiMode, setAiMode] = useState(false);
   const [pivotMode, setPivotMode] = useState(false);
   const [pivotConfig, setPivotConfig] = useState<PivotConfig | null>(null);
   const pivotDirtyRef = useRef(false);
@@ -274,12 +337,19 @@ function SheetEditor({ id }: { id: string }) {
   }, []);
   const aliveRef = useRef(true);
   const editingRef = useRef<EditState | null>(null);
+  const cellsRef = useRef<Record<string, SheetCell>>({});
+  const formulaBaseRevRef = useRef(0);
   const inflightRef = useRef<Set<string>>(new Set());
   const pendingRef = useRef(0);
   const committedRef = useRef(false);
   const titleFocusedRef = useRef(false);
   const pollingRef = useRef(false);
   const saveFailedRef = useRef(false);
+  const offlineQueueRef = useRef<QueuedCellWrite[]>([]);
+  const offlineLoadedRef = useRef(false);
+  const flushingOfflineRef = useRef(false);
+  const flushOfflineRef = useRef<(() => Promise<void>) | null>(null);
+  const [offlinePending, setOfflinePending] = useState(0);
 
   const canEdit = meta?.role !== "viewer";
   const cols = meta?.cols ?? 12;
@@ -307,6 +377,7 @@ function SheetEditor({ id }: { id: string }) {
     };
   }, []);
   useEffect(() => { editingRef.current = editing; }, [editing]);
+  useEffect(() => { cellsRef.current = cells; }, [cells]);
   useEffect(() => { activePageRef.current = activePageId; }, [activePageId]);
 
   const askConfirm = useCallback((options: Omit<Extract<ActionDialogSpec, { kind: "confirm" }>, "kind" | "resolve">) =>
@@ -394,7 +465,38 @@ function SheetEditor({ id }: { id: string }) {
           setPivotConfig(nextPivot);
         }
       }
-      setCells((previous) => mergeCells(previous, data.cells, inflightRef.current, editingRef.current?.cell ?? null));
+      if (!offlineLoadedRef.current) {
+        offlineLoadedRef.current = true;
+        const queued = loadSheetQueue(id);
+        offlineQueueRef.current = queued;
+        if (queued.length) setOfflinePending(queued.length);
+      }
+      let incomingCells = data.cells;
+      const queuedValues = queuedValuesForPage(offlineQueueRef.current, data.sheet.pageId);
+      const queuedEntries = Object.entries(queuedValues);
+      if (queuedEntries.length) {
+        const byCell = new Map(data.cells.map((cell) => [cell.cell, cell]));
+        for (const [cell, info] of queuedEntries) {
+          const base = byCell.get(cell);
+          // 临时版本 baseRev + 0.5：让离线草稿优先于同版本的服务端旧值，但不会盖过更新的服务端写入
+          const overlay = base
+            ? { ...base, value: info.value, rev: info.baseRev + 0.5 }
+            : { cell, value: info.value, updatedAt: "", rev: info.baseRev + 0.5 };
+          byCell.set(cell, overlay);
+        }
+        incomingCells = [...byCell.values()];
+      }
+      const snapshotRev = Number(data.sheet.rev ?? 0);
+      setCells((previous) => mergeCells(previous, incomingCells, inflightRef.current, editingRef.current?.cell ?? null, snapshotRev));
+      if (snapshotRev >= sheetRevRef.current) sheetRevRef.current = snapshotRev;
+      if (data.selfUserId) setSelfUserId(data.selfUserId);
+      if (Array.isArray(data.presence)) {
+        const presenceFp = JSON.stringify(data.presence);
+        if (presenceFp !== presenceFpRef.current) {
+          presenceFpRef.current = presenceFp;
+          setPresence(data.presence);
+        }
+      }
       if (!titleFocusedRef.current) setTitle((prev) => (prev === data.sheet.name ? prev : data.sheet.name));
       setSaveState((previous) => previous === "saving" || previous === "error" ? previous : "saved");
     } catch (error) {
@@ -410,12 +512,114 @@ function SheetEditor({ id }: { id: string }) {
   useEffect(() => { loadRef.current = load; }, [load]);
   useEffect(() => {
     if (!ready) return;
-    const connection = connectRealtime(id, () => { void loadRef.current?.(true); }, (status) => {
+    const applyRealtime = (message: RealtimeMessage | null) => {
+      if (!message || !message.type || message.type === "changed") {
+        // 结构/样式/导入等非单元格变更：清空跨表缓存并按需重新拉取
+        setPageCells({});
+        void loadRef.current?.(true);
+        return;
+      }
+      if (message.type === "cells") {
+        const delta = message as unknown as CellsMessage;
+        const rev = Number(delta.rev);
+        if (!Number.isFinite(rev) || rev <= sheetRevRef.current) return;
+        if (rev !== sheetRevRef.current + 1) {
+          // 版本不连续说明中间有增量丢失：推进版本占位并做一次完整同步
+          sheetRevRef.current = rev;
+          void loadRef.current?.(true);
+          return;
+        }
+        sheetRevRef.current = rev;
+        if (delta.pageId && delta.pageId !== activePageRef.current) {
+          // 其他工作表被编辑：同步更新跨表公式缓存
+          if (Array.isArray(delta.cells) && delta.cells.length) {
+            const deltaPageId = delta.pageId;
+            setPageCells((previous) => {
+              const cached = previous[deltaPageId];
+              if (!cached) return previous;
+              const nextCells = { ...cached };
+              for (const item of delta.cells) nextCells[item.cell] = { value: item.value };
+              return { ...previous, [deltaPageId]: nextCells };
+            });
+          }
+          return;
+        }
+        if (delta.clientId && delta.clientId === clientIdRef.current) return;
+        if (!Array.isArray(delta.cells) || !delta.cells.length) return;
+        setCells((previous) => {
+          let changed = false;
+          const next = { ...previous };
+          for (const item of delta.cells) {
+            const local = previous[item.cell];
+            if (local && cellIsNewer(local, item)) continue;
+            const base = local ?? blankCell();
+            next[item.cell] = { ...base, value: item.value, updatedAt: item.updatedAt, rev: Number(item.rev ?? rev) };
+            changed = true;
+          }
+          return changed ? next : previous;
+        });
+        return;
+      }
+      if (message.type === "presence") {
+        const delta = message as unknown as PresenceMessage;
+        if (Array.isArray(delta.presence)) {
+          const fp = JSON.stringify(delta.presence);
+          if (fp !== presenceFpRef.current) {
+            presenceFpRef.current = fp;
+            setPresence(delta.presence);
+          }
+        }
+      }
+    };
+    const connection = connectRealtime(id, applyRealtime, (status) => {
       setRealtimeStatus(status);
     });
     realtimeRef.current = connection;
     return () => { connection.close(); realtimeRef.current = null; setRealtimeStatus("closed"); };
   }, [id, ready]);
+
+  const sendPresence = useCallback(async () => {
+    const pageId = activePageRef.current;
+    if (!ready || !pageId || !clientIdRef.current) return;
+    const currentCell = cellName(selection.col, selection.row);
+    const endCell = rangeEnd ? cellName(rangeEnd.col, rangeEnd.row) : null;
+    try {
+      const response = await fetch("/api/sheets/" + id + "/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId: clientIdRef.current, pageId, cell: currentCell, endCell }),
+      });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({})) as { presence?: PresenceEntry[]; selfUserId?: string };
+      if (!aliveRef.current) return;
+      if (data.selfUserId) setSelfUserId(data.selfUserId);
+      if (Array.isArray(data.presence)) {
+        const fp = JSON.stringify(data.presence);
+        if (fp !== presenceFpRef.current) {
+          presenceFpRef.current = fp;
+          setPresence(data.presence);
+        }
+      }
+    } catch {
+      // 在线状态上报失败不影响编辑
+    }
+  }, [id, ready, selection.col, selection.row, rangeEnd]);
+
+  useEffect(() => {
+    if (!ready) return;
+    // 选区变化后短暂防抖再上报，避免方向键连续移动时刷请求
+    const timer = setTimeout(() => { void sendPresence(); }, 350);
+    return () => clearTimeout(timer);
+  }, [ready, sendPresence, activePageId]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setInterval(() => {
+      if (document.hidden || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+      void sendPresence();
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [ready, sendPresence]);
 
   useEffect(() => {
     if (ready) return;
@@ -424,14 +628,18 @@ function SheetEditor({ id }: { id: string }) {
 
   useEffect(() => {
     if (!ready) return;
-    const pollMs = realtimeStatus === "open" ? 8000 : 1500;
+    const pollMs = realtimeStatus === "open" ? 15000 : 1500;
     const tick = () => {
       if (document.hidden || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+      void flushOfflineRef.current?.();
       void load(true);
     };
     const timer = setInterval(tick, pollMs);
     const onResume = () => {
-      if (!document.hidden && (typeof navigator === "undefined" || navigator.onLine !== false)) void load(true);
+      if (!document.hidden && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+        void flushOfflineRef.current?.();
+        void load(true);
+      }
     };
     document.addEventListener("visibilitychange", onResume);
     window.addEventListener("online", onResume);
@@ -449,12 +657,40 @@ function SheetEditor({ id }: { id: string }) {
   }, [notice]);
 
   const evaluated = useMemo(() => {
-    const lookup = (cell: string) => cells[cell]?.value;
-    const cache = new Map<string, number | null>();
+    const pageName = meta?.pageName ?? "";
+    const pages = meta?.pages ?? [];
+    const lookup = buildSheetLookup(cells, pageName, pages, pageCells);
+    const cache: FormulaCache = new Map();
     const map: Record<string, string> = {};
-    for (const [cell, item] of Object.entries(cells)) map[cell] = displayValue(cell, item.value, lookup, cache);
+    for (const [cell, item] of Object.entries(cells)) map[cell] = displayValue(cell, item.value, lookup, cache, pageName);
     return map;
-  }, [cells]);
+  }, [cells, meta, pageCells]);
+
+  // 公式引用了其他工作表时按需加载对应工作表单元格（只加载被引用的页）
+  useEffect(() => {
+    if (!ready || !meta) return;
+    const referenced = new Set<string>();
+    for (const item of Object.values(cells)) {
+      if (!item.value.startsWith("=")) continue;
+      for (const name of referencedSheets(item.value)) referenced.add(name.trim().toLowerCase());
+    }
+    if (!referenced.size) return;
+    for (const page of meta.pages) {
+      if (page.id === meta.pageId || !referenced.has(page.name.trim().toLowerCase())) continue;
+      if (pageCells[page.id] || pendingPagesRef.current.has(page.id)) continue;
+      pendingPagesRef.current.add(page.id);
+      fetch("/api/sheets/" + id + "?page=" + encodeURIComponent(page.id), { cache: "no-store" })
+        .then((response): Promise<{ cells?: { cell: string; value: string }[] } | null> => (response.ok ? (response.json() as Promise<{ cells?: { cell: string; value: string }[] }>) : Promise.resolve(null)))
+        .then((data) => {
+          if (!data || !Array.isArray(data.cells) || !aliveRef.current) return;
+          const values: Record<string, { value: string }> = {};
+          for (const cell of data.cells) values[cell.cell] = { value: cell.value };
+          setPageCells((previous) => ({ ...previous, [page.id]: values }));
+        })
+        .catch(() => undefined)
+        .finally(() => pendingPagesRef.current.delete(page.id));
+    }
+  }, [cells, meta, pageCells, ready, id]);
 
   const parsedConditionalRules = useMemo(() => {
     const list: { rule: ConditionalRule; minCol: number; maxCol: number; minRow: number; maxRow: number }[] = [];
@@ -512,6 +748,26 @@ function SheetEditor({ id }: { id: string }) {
     return names;
   }, [bounds]);
   const inSelection = (col: number, row: number) => col >= bounds.minCol && col <= bounds.maxCol && row >= bounds.minRow && row <= bounds.maxRow;
+  const otherPeers = useMemo(() => presence.filter((person) => person.userId !== selfUserId), [presence, selfUserId]);
+  const peerMarks = useMemo(() => {
+    const marks: Record<string, { name: string; color: string; active: boolean }> = {};
+    for (const person of presence) {
+      if (person.userId === selfUserId || person.pageId !== activePageId) continue;
+      const color = peerColor(person.userId);
+      const start = parseCellRef(person.cell);
+      const end = person.endCell ? parseCellRef(person.endCell) : start;
+      if (!start) continue;
+      const minCol = Math.min(start.col, end?.col ?? start.col), maxCol = Math.max(start.col, end?.col ?? start.col);
+      const minRow = Math.min(start.row, end?.row ?? start.row), maxRow = Math.max(start.row, end?.row ?? start.row);
+      if ((maxCol - minCol + 1) * (maxRow - minRow + 1) <= 400) {
+        for (let row = minRow; row <= maxRow; row += 1) {
+          for (let col = minCol; col <= maxCol; col += 1) marks[columnLabel(col - 1) + row] = { name: person.name, color, active: false };
+        }
+      }
+      marks[person.cell] = { name: person.name, color, active: true };
+    }
+    return marks;
+  }, [presence, activePageId, selfUserId]);
   const activeStyle = cells[activeCell];
   const rawActiveValue = activeStyle?.value ?? "";
   const rangeLabel = rangeEnd
@@ -604,7 +860,7 @@ function SheetEditor({ id }: { id: string }) {
           });
         }
       }
-      if (aliveRef.current) { saveFailedRef.current = false; setSaveState("saved"); realtimeRef.current?.send(); }
+      if (aliveRef.current) { saveFailedRef.current = false; setSaveState("saved"); }
     } catch (error) {
       saveFailedRef.current = true;
       if (aliveRef.current) {
@@ -632,25 +888,59 @@ function SheetEditor({ id }: { id: string }) {
       if (!response.ok) throw new Error(data.error || "合并操作失败。");
       if (aliveRef.current && data.merges) setMerges(data.merges);
       setSaveState("saved");
-      realtimeRef.current?.send();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "合并操作失败。");
     }
   }
 
-  const saveCell = useCallback(async (cell: string, value: string, previousValue?: string) => {
+  const noteSheetRev = useCallback((rev: number) => {
+    if (!Number.isFinite(rev) || rev <= sheetRevRef.current) return;
+    if (rev === sheetRevRef.current + 1) {
+      sheetRevRef.current = rev;
+      return;
+    }
+    sheetRevRef.current = rev;
+    void loadRef.current?.(true);
+  }, []);
+
+  const applyBatchResult = useCallback((data: { cells?: { cell: string; value: string; updatedAt: string; rev?: number }[]; rev?: number; conflicts?: { cell: string }[] }) => {
+    const rev = Number(data.rev ?? 0);
+    if (Number.isFinite(rev) && rev > 0) noteSheetRev(rev);
+    if (aliveRef.current && data.cells) {
+      setCells((previous) => {
+        const next = { ...previous };
+        let changed = false;
+        for (const item of data.cells!) {
+          const base = next[item.cell] ?? blankCell();
+          const cellRev = Number(item.rev ?? rev ?? 0);
+          if (cellIsNewer(base, { rev: cellRev, updatedAt: item.updatedAt })) continue;
+          next[item.cell] = { ...base, value: item.value, updatedAt: item.updatedAt, rev: cellRev };
+          changed = true;
+        }
+        return changed ? next : previous;
+      });
+    }
+    if (data.conflicts && data.conflicts.length && aliveRef.current) {
+      const names = data.conflicts.slice(0, 3).map((item) => item.cell).join("、");
+      setNotice("检测到其他成员同时修改了 " + names + (data.conflicts.length > 3 ? " 等" : "") + " 单元格，已按你本次写入为准。");
+    }
+  }, [noteSheetRev]);
+
+  const saveCell = useCallback(async (cell: string, value: string, previousValue?: string, baseRev?: number) => {
     inflightRef.current.add(cell);
     pendingRef.current += 1;
     setSaveState("saving");
+    const requestBaseRev = baseRev ?? Number(cellsRef.current[cell]?.rev ?? 0);
     setCells((previous) => {
-      const base = previous[cell] ?? { value: "", updatedAt: "", bold: false, italic: false, color: null, background: null, align: "left" as CellAlign, numberFormat: "general" as CellNumberFormat, border: false };
+      const base = previous[cell] ?? blankCell();
       return { ...previous, [cell]: { ...base, value } };
     });
     const rollback = () => {
       if (previousValue === undefined || !aliveRef.current) return;
       setCells((previous) => {
         const base = previous[cell];
-        return base ? { ...previous, [cell]: { ...base, value: previousValue } } : previous;
+        if (!base || base.value !== value) return previous;
+        return { ...previous, [cell]: { ...base, value: previousValue } };
       });
       const top = undoStack.current[undoStack.current.length - 1];
       if (top && top.cell === cell && top.after === value && top.before === previousValue) {
@@ -659,33 +949,136 @@ function SheetEditor({ id }: { id: string }) {
       }
     };
     try {
-      const response = await fetch("/api/sheets/" + id + "/cells/" + cell + pageSuffix, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
-      const data = await response.json().catch(() => ({})) as { cell?: string; value?: string; updatedAt?: string; error?: string };
+      const response = await fetch("/api/sheets/" + id + "/cells/" + cell + pageSuffix, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value, clientId: clientIdRef.current, baseRev: requestBaseRev }),
+      });
+      const data = await response.json().catch(() => ({})) as { cell?: string; value?: string; updatedAt?: string; rev?: number; conflict?: boolean; error?: string };
       if (!response.ok) {
         rollback();
         throw new Error(data.error || "单元格保存失败，请重试。");
       }
       if (!aliveRef.current) return;
       saveFailedRef.current = false;
+      const rev = Number(data.rev ?? 0);
+      if (Number.isFinite(rev) && rev > 0) noteSheetRev(rev);
       setCells((previous) => {
-        const base = previous[cell] ?? { value: "", updatedAt: "", bold: false, italic: false, color: null, background: null, align: "left" as CellAlign, numberFormat: "general" as CellNumberFormat, border: false };
-        return { ...previous, [cell]: { ...base, value: String(data.value ?? value), updatedAt: String(data.updatedAt || base.updatedAt) } };
+        const base = previous[cell] ?? blankCell();
+        const nextValue = String(data.value ?? value);
+        const nextUpdatedAt = String(data.updatedAt || base.updatedAt);
+        if (base.rev > rev || (base.rev === rev && base.updatedAt > nextUpdatedAt)) return previous;
+        return { ...previous, [cell]: { ...base, value: nextValue, updatedAt: nextUpdatedAt, rev: Math.max(base.rev, rev) } };
       });
-      setMeta((previous) => previous ? { ...previous, updatedAt: data.updatedAt || previous.updatedAt } : previous);
-      realtimeRef.current?.send();
+      setMeta((previous) => previous ? { ...previous, updatedAt: data.updatedAt || previous.updatedAt, rev: Math.max(Number(previous.rev ?? 0), rev) } : previous);
+      if (data.conflict) setNotice("单元格 " + cell + " 刚被其他成员修改过，已按你本次写入为准。");
     } catch (error) {
-      rollback();
-      saveFailedRef.current = true;
-      if (aliveRef.current) {
-        setSaveState("error");
-        setNotice(error instanceof Error ? error.message : "单元格保存失败，请重试。");
+      if (isOfflineFailure(error) && activePageRef.current) {
+        // 断网：保留乐观值并记入本机离线队列，恢复联网后按原 baseRev 重放
+        const next = enqueueSheetWrite(offlineQueueRef.current, { pageId: activePageRef.current, cell, value, baseRev: requestBaseRev });
+        offlineQueueRef.current = next;
+        saveSheetQueue(id, next);
+        saveFailedRef.current = false;
+        if (aliveRef.current) {
+          setOfflinePending(next.length);
+          setSaveState("saved");
+          setNotice("当前离线，修改已保存在本机，联网后会自动同步。");
+        }
+      } else {
+        rollback();
+        saveFailedRef.current = true;
+        if (aliveRef.current) {
+          setSaveState("error");
+          setNotice(error instanceof Error ? error.message : "单元格保存失败，请重试。");
+        }
       }
     } finally {
       inflightRef.current.delete(cell);
       pendingRef.current = Math.max(0, pendingRef.current - 1);
       if (aliveRef.current && pendingRef.current === 0) setSaveState((previous) => previous === "error" || saveFailedRef.current ? "error" : "saved");
     }
-  }, [id, pageSuffix, syncHistoryFlags]);
+  }, [id, pageSuffix, syncHistoryFlags, noteSheetRev]);
+
+  const flushOfflineQueue = useCallback(async () => {
+    if (flushingOfflineRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    if (!offlineQueueRef.current.length) return;
+    flushingOfflineRef.current = true;
+    let flushed = 0;
+    try {
+      for (const item of [...offlineQueueRef.current]) {
+        if (!offlineQueueRef.current.some((entry) => entry.id === item.id)) continue;
+        let response: Response;
+        try {
+          response = await fetch("/api/sheets/" + id + "/cells/" + item.cell + "?page=" + encodeURIComponent(item.pageId), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ value: item.value, clientId: clientIdRef.current, baseRev: item.baseRev }),
+          });
+        } catch {
+          break; // 网络仍不可用，保留剩余队列等待下次重试
+        }
+        if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 404) {
+          const data = await response.json().catch(() => ({})) as { error?: string };
+          const remaining = removeSheetWrite(offlineQueueRef.current, item.id);
+          offlineQueueRef.current = remaining;
+          saveSheetQueue(id, remaining);
+          if (aliveRef.current) {
+            setOfflinePending(remaining.length);
+            setNotice(data.error || "离线修改同步被服务端拒绝，已放弃该条修改。");
+          }
+          continue;
+        }
+        if (!response.ok) break;
+        const data = await response.json().catch(() => ({})) as { value?: string; updatedAt?: string; rev?: number };
+        const remaining = removeSheetWrite(offlineQueueRef.current, item.id);
+        offlineQueueRef.current = remaining;
+        saveSheetQueue(id, remaining);
+        flushed += 1;
+        if (aliveRef.current) setOfflinePending(remaining.length);
+        const rev = Number(data.rev ?? 0);
+        if (Number.isFinite(rev) && rev > 0) noteSheetRev(rev);
+        if (item.pageId === activePageRef.current) {
+          setCells((previous) => {
+            const base = previous[item.cell] ?? blankCell();
+            if (base.rev > rev) return previous;
+            return { ...previous, [item.cell]: { ...base, value: String(data.value ?? item.value), updatedAt: String(data.updatedAt || base.updatedAt), rev: rev || base.rev } };
+          });
+        }
+      }
+      if (flushed > 0 && aliveRef.current) {
+        saveFailedRef.current = false;
+        setSaveState("saved");
+        if (offlineQueueRef.current.length === 0) setNotice("离线修改已全部同步。");
+      }
+    } finally {
+      flushingOfflineRef.current = false;
+    }
+  }, [id, noteSheetRev]);
+  useEffect(() => { flushOfflineRef.current = flushOfflineQueue; }, [flushOfflineQueue]);
+
+  function queueOfflineWrites(items: { cell: string; value: string }[]) {
+    const pageId = activePageRef.current;
+    if (!pageId || !items.length) return;
+    let next = offlineQueueRef.current;
+    for (const item of items) next = enqueueSheetWrite(next, { pageId, cell: item.cell, value: item.value, baseRev: Number(cellsRef.current[item.cell]?.rev ?? 0) });
+    offlineQueueRef.current = next;
+    saveSheetQueue(id, next);
+    saveFailedRef.current = false;
+    if (aliveRef.current) {
+      setOfflinePending(next.length);
+      setCells((previous) => {
+        const updated = { ...previous };
+        for (const item of items) {
+          const base = updated[item.cell] ?? blankCell();
+          updated[item.cell] = { ...base, value: item.value };
+        }
+        return updated;
+      });
+      setSaveState("saved");
+      setNotice("当前离线，修改已保存在本机，联网后会自动同步。");
+    }
+  }
 
   function commitFormula(direction: Direction | null = null) {
     if (!canEdit) { setFormulaEditing(false); setFormulaDraft(null); return; }
@@ -696,7 +1089,7 @@ function SheetEditor({ id }: { id: string }) {
       if (undoStack.current.length > 80) undoStack.current.shift();
       redoStack.current = [];
       syncHistoryFlags();
-      void saveCell(activeCell, draft, before);
+      void saveCell(activeCell, draft, before, formulaBaseRevRef.current);
     }
     setFormulaEditing(false);
     setFormulaDraft(null);
@@ -731,13 +1124,13 @@ function SheetEditor({ id }: { id: string }) {
   function startEdit(cell: string, col: number, row: number, draft?: string) {
     if (!canEdit) return;
     committedRef.current = false;
-    setEditing({ cell, col, row, draft: draft ?? cells[cell]?.value ?? "" });
+    setEditing({ cell, col, row, draft: draft ?? cells[cell]?.value ?? "", rev: Number(cells[cell]?.rev ?? 0) });
   }
 
   function commitEdit(move: Direction | null) {
     if (!editing || committedRef.current) return;
     committedRef.current = true;
-    const { cell, col, row, draft } = editing;
+    const { cell, col, row, draft, rev } = editing;
     setEditing(null);
     if (draft !== (cells[cell]?.value ?? "")) {
       const before = cells[cell]?.value ?? "";
@@ -745,7 +1138,7 @@ function SheetEditor({ id }: { id: string }) {
       if (undoStack.current.length > 80) undoStack.current.shift();
       redoStack.current = [];
       syncHistoryFlags();
-      void saveCell(cell, draft, before);
+      void saveCell(cell, draft, before, rev);
     }
     if (move) moveSelection(col, row, move);
   }
@@ -806,19 +1199,14 @@ function SheetEditor({ id }: { id: string }) {
     });
     if (!updates.length) { setNotice("当前选区已经有序。"); return; }
     try {
-      const response = await fetch("/api/sheets/" + id + "/cells" + pageSuffix, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells: updates }) });
-      const data = await response.json().catch(() => ({})) as { cells?: { cell: string; value: string; updatedAt: string }[]; error?: string };
+      const response = await fetch("/api/sheets/" + id + "/cells" + pageSuffix, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId: clientIdRef.current, cells: updates.map((item) => ({ ...item, baseRev: Number(cellsRef.current[item.cell]?.rev ?? 0) })) }),
+      });
+      const data = await response.json().catch(() => ({})) as { cells?: { cell: string; value: string; updatedAt: string; rev?: number }[]; rev?: number; conflicts?: { cell: string }[]; error?: string };
       if (!response.ok) throw new Error(data.error || "排序失败。");
-      if (aliveRef.current && data.cells) {
-        setCells((previous) => {
-          const next = { ...previous };
-          for (const item of data.cells!) {
-            const base = next[item.cell] ?? { value: "", updatedAt: item.updatedAt, bold: false, italic: false, color: null, background: null, align: "left" as CellAlign };
-            next[item.cell] = { ...base, value: item.value, updatedAt: item.updatedAt };
-          }
-          return next;
-        });
-      }
+      applyBatchResult(data);
       setNotice(direction === "asc" ? "已按选区第一列升序排列。" : "已按选区第一列降序排列。");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "排序失败。");
@@ -831,22 +1219,28 @@ function SheetEditor({ id }: { id: string }) {
     try {
       for (let index = 0; index < updates.length; index += 500) {
         const chunk = updates.slice(index, index + 500);
-        const response = await fetch("/api/sheets/" + id + "/cells" + pageSuffix, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells: chunk }) });
-        const data = await response.json().catch(() => ({})) as { cells?: { cell: string; value: string; updatedAt: string }[]; error?: string };
-        if (!response.ok) throw new Error(data.error || "写入失败。");
-        if (aliveRef.current && data.cells) {
-          setCells((previous) => {
-            const next = { ...previous };
-            for (const item of data.cells!) {
-              const base = next[item.cell] ?? { value: "", updatedAt: item.updatedAt, bold: false, italic: false, color: null, background: null, align: "left" as CellAlign, numberFormat: "general" as CellNumberFormat, border: false };
-              next[item.cell] = { ...base, value: item.value, updatedAt: item.updatedAt };
-            }
-            return next;
+        let response: Response;
+        try {
+          response = await fetch("/api/sheets/" + id + "/cells" + pageSuffix, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              clientId: clientIdRef.current,
+              cells: chunk.map((item) => ({ ...item, baseRev: Number(cellsRef.current[item.cell]?.rev ?? 0) })),
+            }),
           });
+        } catch (error) {
+          if (!isOfflineFailure(error) || !activePageRef.current) throw error;
+          queueOfflineWrites(updates.slice(index));
+          throw new OfflineQueuedError();
         }
+        const data = await response.json().catch(() => ({})) as { cells?: { cell: string; value: string; updatedAt: string; rev?: number }[]; rev?: number; conflicts?: { cell: string }[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "写入失败。");
+        applyBatchResult(data);
       }
-      if (aliveRef.current) { setSaveState("saved"); realtimeRef.current?.send(); }
+      if (aliveRef.current) setSaveState("saved");
     } catch (error) {
+      if (error instanceof OfflineQueuedError) throw error;
       if (aliveRef.current) { setSaveState("error"); setNotice(error instanceof Error ? error.message : "写入失败。"); }
       throw error;
     }
@@ -1038,7 +1432,7 @@ function SheetEditor({ id }: { id: string }) {
     try {
       setNotice("正在生成 Excel 文件…");
       const { downloadSheetExcel } = await import("../sheet-io");
-      await downloadSheetExcel(meta.name, cols, rows, cells);
+      await downloadSheetExcel(meta.name, cols, rows, cells, buildSheetLookup(cells, meta.pageName, meta.pages, pageCells));
       setNotice("Excel 已导出。");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Excel 导出失败。");
@@ -1142,6 +1536,8 @@ function SheetEditor({ id }: { id: string }) {
     undoStack.current = [];
     redoStack.current = [];
     syncHistoryFlags();
+    setPageCells({});
+    pendingPagesRef.current.clear();
     activePageRef.current = pageId;
     setActivePageId(pageId);
     void load(false, pageId).finally(() => setPageBusy(false));
@@ -1307,10 +1703,31 @@ function SheetEditor({ id }: { id: string }) {
     setNotice(mode === "conditional" ? "条件格式已保存。" : "数据验证已保存。");
   }
 
+  function buildFormulaContext() {
+    const lines: string[] = [];
+    lines.push("当前选区：" + (rangeEnd ? cellName(bounds.minCol, bounds.minRow) + ":" + cellName(bounds.maxCol, bounds.maxRow) : activeCell));
+    const headerCells: string[] = [];
+    for (let col = bounds.minCol; col <= bounds.maxCol; col += 1) {
+      const name = cellName(col, bounds.minRow);
+      headerCells.push(name + "=" + ((cells[name]?.value ?? "").trim() || "（空）"));
+    }
+    lines.push("首行（可能是表头）：" + headerCells.join(" | "));
+    const rowStart = bounds.minRow + 1;
+    for (let row = rowStart; row <= Math.min(bounds.maxRow, rowStart + 4); row += 1) {
+      const rowCells: string[] = [];
+      for (let col = bounds.minCol; col <= bounds.maxCol; col += 1) {
+        const name = cellName(col, row);
+        rowCells.push(name + "=" + ((cells[name]?.value ?? "").trim() || "（空）"));
+      }
+      lines.push("第 " + (row + 1) + " 行：" + rowCells.join(" | "));
+    }
+    return lines.join("\n").slice(0, 1400);
+  }
+
   const readOnly = !canEdit;
   const activePage = meta.pages.find((page) => page.id === meta.pageId) || meta.pages[0];
-  const statusText = readOnly ? "只读" : saveState === "saving" ? "同步中…" : saveState === "error" ? "保存失败" : "已保存";
-  const statusIcon = readOnly ? <Eye size={13} /> : saveState === "saving" ? <LoaderCircle className="spin" size={13} /> : saveState === "error" ? <AlertCircle size={13} /> : <CheckCheck size={13} />;
+  const statusText = readOnly ? "只读" : offlinePending > 0 && saveState !== "saving" ? "离线待同步 " + offlinePending : saveState === "saving" ? "同步中…" : saveState === "error" ? "保存失败" : "已保存";
+  const statusIcon = readOnly ? <Eye size={13} /> : offlinePending > 0 && saveState !== "saving" ? <AlertCircle size={13} /> : saveState === "saving" ? <LoaderCircle className="spin" size={13} /> : saveState === "error" ? <AlertCircle size={13} /> : <CheckCheck size={13} />;
 
   return <div className="sheet-app">
     <header className="sheet-header">
@@ -1331,8 +1748,11 @@ function SheetEditor({ id }: { id: string }) {
             if (event.key === "Escape") { setTitle(meta.name); titleFocusedRef.current = false; event.currentTarget.blur(); }
           }}
         />
-        <span className={"sheet-save" + (readOnly ? " readonly" : saveState === "saving" ? " saving" : saveState === "error" ? " failed" : "")} role="status">{statusIcon}{statusText}</span>
+        <span className={"sheet-save" + (readOnly ? " readonly" : saveState === "saving" || (offlinePending > 0 && saveState !== "error") ? " saving" : saveState === "error" ? " failed" : "")} role="status">{statusIcon}{statusText}</span>
       </div>
+      {otherPeers.length > 0 && <span className="sheet-presence" aria-label="在线协作者">
+        {otherPeers.slice(0, 5).map((person) => <span key={person.userId} className="sheet-presence-avatar" style={{ background: peerColor(person.userId) }} title={person.name + " · " + person.cell + (person.pageId === activePageId ? "" : "（在其他工作表）")}>{person.name.slice(0, 1)}</span>)}
+      </span>}
       <span className={"sheet-role " + meta.role}>{meta.role === "owner" ? "所有者" : meta.role === "editor" ? "可编辑" : "仅查看"}</span>
     </header>
     <div className="sheet-formula-bar">
@@ -1346,7 +1766,7 @@ function SheetEditor({ id }: { id: string }) {
         value={editing?.cell === activeCell ? editing.draft : (formulaDraft ?? rawActiveValue)}
         disabled={readOnly || Boolean(editing)}
         onChange={(event) => { setFormulaEditing(true); setFormulaDraft(event.target.value); }}
-        onFocus={() => { setFormulaEditing(true); if (formulaDraft === null) setFormulaDraft(rawActiveValue); }}
+        onFocus={() => { setFormulaEditing(true); formulaBaseRevRef.current = Number(cells[activeCell]?.rev ?? 0); if (formulaDraft === null) setFormulaDraft(rawActiveValue); }}
         onBlur={() => { if (formulaEditing) commitFormula(null); }}
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); commitFormula("down"); }
@@ -1354,7 +1774,7 @@ function SheetEditor({ id }: { id: string }) {
           else if (event.key === "Tab") { event.preventDefault(); commitFormula(event.shiftKey ? "left" : "right"); }
         }}
       />
-      <span className="sheet-formula-note">支持 =SUM(A1:A3) 等公式</span>
+      <span className="sheet-formula-note" title="支持 SUM/AVERAGE/IF/SUMIF/VLOOKUP/INDEX/MATCH 等常用函数、跨表引用如 =SUM(Sheet2!A1:A3)">支持 =SUM(A1:A3)、=IF(A1&gt;0,1,0)、=SUM(Sheet2!A1:A3) 等公式</span>
     </div>
     <div className="sheet-toolbar" role="toolbar" aria-label="表格工具栏">
       <button type="button" className="sheet-tool" onClick={() => void resize({ rows: rows + 1 })} disabled={readOnly || resizing || rows >= 200} title={rows >= 200 ? "最多 200 行" : "在末尾加一行"}><Rows3 size={15} />加行</button>
@@ -1365,7 +1785,7 @@ function SheetEditor({ id }: { id: string }) {
       <button type="button" className="sheet-tool" onClick={() => importInput.current?.click()} disabled={readOnly || importing} title="导入 Excel 或 CSV（会覆盖当前内容）"><Upload size={15} />导入</button>
       <input ref={importInput} type="file" accept=".xlsx,.csv,text/csv" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importSpreadsheet(file); }} />
       <button type="button" className="sheet-tool" onClick={() => void exportExcel()} disabled={importing} title="导出 Excel（.xlsx）"><FileSpreadsheet size={15} />导出 Excel</button>
-      <button type="button" className="sheet-tool" onClick={() => downloadSheetCsvPure(meta.name, cols, rows, cells)} disabled={importing} title="导出 CSV"><Download size={15} />导出 CSV</button>
+      <button type="button" className="sheet-tool" onClick={() => downloadSheetCsvPure(meta.name, cols, rows, cells, buildSheetLookup(cells, meta.pageName, meta.pages, pageCells))} disabled={importing} title="导出 CSV"><Download size={15} />导出 CSV</button>
       <button type="button" className="sheet-tool" onClick={() => window.print()} title="打印当前表格，或在打印窗口选择“另存为 PDF”"><Printer size={15} />打印</button>
       <button type="button" className="sheet-tool" onClick={() => void downloadServerPdf()} title={hasDesktopPdfExport()?"使用桌面版本机引擎生成当前工作表的 PDF":"服务端生成 PDF（当前工作表）"}><Download size={15} />导出 PDF</button>
       <span className="sheet-size">{cols} 列 × {rows} 行</span>
@@ -1385,6 +1805,7 @@ function SheetEditor({ id }: { id: string }) {
         <button type="button" className="sheet-tool" onClick={() => setRulesMode("validation")} title="按选区设置数据验证">数据验证</button>
         <button type="button" className="sheet-tool" onClick={() => setChartsMode(true)} title="用选区创建图表">图表</button>
         <button type="button" className="sheet-tool" onClick={() => setPivotMode(true)} title="按选区生成透视汇总">数据透视</button>
+        <button type="button" className="sheet-tool" onClick={() => setAiMode(true)} disabled={readOnly} title="AI 生成公式（会把当前选区作为上下文）"><Sparkles size={15} />AI 公式</button>
         <button type="button" className="sheet-tool" title="合并或取消合并选区" onClick={() => void toggleMerge()} disabled={readOnly}>{mergedAtSelection ? "取消合并" : "合并单元格"}</button>
       </div>
       <span className="sheet-tool-sep" aria-hidden="true" />
@@ -1425,6 +1846,7 @@ function SheetEditor({ id }: { id: string }) {
                 const evalVal = evaluated[cell] ?? raw;
                 const isEditing = editing?.cell === cell;
                 const condition = parsedConditionalRules.length ? conditionalStyle(col, row, evalVal) : null;
+                const mark = peerMarks[cell];
                 return (
                   <GridCell
                     key={cell}
@@ -1444,6 +1866,8 @@ function SheetEditor({ id }: { id: string }) {
                     isSelected={inSelection(col, row)}
                     isActive={selection.col === col && selection.row === row}
                     readOnly={readOnly}
+                    peerActive={mark?.active ? { name: mark.name, color: mark.color } : undefined}
+                    peerOutline={mark && !mark.active ? mark.color : undefined}
                     onSelect={handleSelectCell}
                     onStartEdit={handleStartEditCell}
                     onCellKeyDown={handleCellKeyDown}
@@ -1483,6 +1907,7 @@ function SheetEditor({ id }: { id: string }) {
       <span>{readOnly ? "查看权限" : "编辑权限"}</span>
       {selectionStats.count > 1 && <span className="sheet-selection-stats">计数 {selectionStats.count}{selectionStats.numeric > 0 ? " · 求和 " + selectionStats.sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " · 平均 " + (selectionStats.average ?? 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) : ""}</span>}
       <span className="sheet-status-spacer" />
+      <span className={"sheet-realtime" + (realtimeStatus === "open" ? " online" : "")}>{realtimeStatus === "open" ? "实时协作已连接" : "同步中"}</span>
       <span>Enter 下移 · Tab 右移 · 双击或直接输入编辑</span>
       <span>{meta.cols} × {meta.rows}</span>
     </footer>
@@ -1490,6 +1915,7 @@ function SheetEditor({ id }: { id: string }) {
       {pivotMode && <SheetPivotPanel range={cellName(bounds.minCol, bounds.minRow) + (bounds.minCol === bounds.maxCol && bounds.minRow === bounds.maxRow ? "" : ":" + cellName(bounds.maxCol, bounds.maxRow))} values={evaluated} config={pivotConfig} canEdit={canEdit} onChange={savePivot} onClose={() => setPivotMode(false)} />}
       {chartsMode && <SheetChartsPanel range={cellName(bounds.minCol, bounds.minRow) + (bounds.minCol === bounds.maxCol && bounds.minRow === bounds.maxRow ? "" : ":" + cellName(bounds.maxCol, bounds.maxRow))} charts={charts} values={evaluated} canEdit={canEdit} onClose={() => setChartsMode(false)} onSave={saveCharts} />}
       {rulesMode && <SheetRulesPanel mode={rulesMode} range={cellName(bounds.minCol, bounds.minRow) + (bounds.minCol === bounds.maxCol && bounds.minRow === bounds.maxRow ? "" : ":" + cellName(bounds.maxCol, bounds.maxRow))} conditional={conditionalRules} validations={validationRules} canEdit={canEdit} onClose={() => setRulesMode(null)} onSave={saveRules} />}
+      {aiMode && <SheetAiPanel id={id} context={buildFormulaContext()} canEdit={canEdit} onClose={() => setAiMode(false)} onNotice={setNotice} onInsert={(formula) => { const target = cellName(bounds.minCol, bounds.minRow); void writeBatch([{ cell: target, value: formula }]).then(() => setNotice("AI 公式已写入 " + target + "。")).catch(() => undefined); }} />}
     </Suspense>
     <ActionDialog spec={dialogSpec} onDone={() => setDialogSpec(null)} />
     {notice && <div className="sheet-notice" role="status"><AlertCircle size={16} /><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice("")}><X size={14} /></button></div>}

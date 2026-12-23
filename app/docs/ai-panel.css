@@ -1,0 +1,22 @@
+.ai-panel{width:min(560px,100%);max-height:calc(100dvh - 40px);overflow:auto;background:#fff;border-radius:14px;box-shadow:0 24px 80px #1b3b2f2e;padding:20px 22px 22px;display:flex;flex-direction:column;gap:12px;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;color:#2c3a33}
+.ai-panel>header{display:flex;align-items:center;justify-content:space-between}
+.ai-panel>header h2{display:flex;align-items:center;gap:8px;margin:0;font-size:15px;font-weight:600;color:#2c8566}
+.ai-panel>header button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#7d8f83;cursor:pointer}
+.ai-panel>header button:hover{background:#f1f6f3}
+.ai-panel-tasks{display:flex;gap:8px;flex-wrap:wrap}
+.ai-panel-tasks button{height:32px;padding:0 13px;border-radius:99px;border:1px solid #dce8e1;background:#f8fbf9;color:#5a7264;font-size:12px;cursor:pointer}
+.ai-panel-tasks button.active{background:#eaf6ef;border-color:#9dcbb4;color:#2c8566;font-weight:600}
+.ai-panel-lang{display:flex;align-items:center;gap:8px;font-size:12px;color:#5f7668}
+.ai-panel-lang select{height:30px;border:1px solid #dbe5df;border-radius:7px;padding:0 8px;font-size:12px;background:#fff;color:#3c4e44}
+.ai-panel-hint{margin:0;font-size:12px;line-height:1.75;color:#86988c}
+.ai-panel-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-panel-actions button{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 14px;border-radius:8px;border:1px solid #d8e6de;background:#f6faf8;color:#356c52;font-size:12.5px;cursor:pointer}
+.ai-panel-actions button:hover{border-color:#a6cdb9;background:#eef7f2}
+.ai-panel-actions button:disabled{opacity:.55;cursor:default}
+.ai-panel-actions .ai-run,.ai-panel-actions .ai-apply{background:#2c8566;border-color:#2c8566;color:#fff}
+.ai-panel-actions .ai-run:hover,.ai-panel-actions .ai-apply:hover{background:#26775b}
+.ai-panel-settings{margin-left:auto;font-size:11.5px;color:#8a9c90;text-decoration:underline}
+.ai-panel-error{margin:0;font-size:12px;color:#b33f2a;background:#fdf1ee;border-radius:8px;padding:8px 10px}
+.ai-panel-result textarea{width:100%;min-height:120px;max-height:280px;resize:vertical;border:1px solid #d9e5de;border-radius:9px;padding:10px 11px;font-size:13px;line-height:1.8;color:#2c3a33;background:#fbfdfc;outline:none}
+.ai-panel-result textarea:focus{border-color:#86bfa8;background:#fff}
+.ai-panel-result small{display:block;margin-top:5px;font-size:11px;color:#96a69b}

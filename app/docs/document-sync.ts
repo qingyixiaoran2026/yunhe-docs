@@ -6,6 +6,85 @@ export type SyncState = { ready:boolean; connected:boolean; pending:number; erro
 type Reply = { document:DocumentInfo; user:{id:string}; workspace:{name:string}; role:string; updates:{seq:number;update:string;updateId:string}[]; cursor:number; hasMore:boolean; presence:Presence[] };
 type Pending = {updateId:string;update:string;sealed?:boolean};
 const MAX_UPDATE_BYTES = 128 * 1024;
+// 离线快照缓存：优先写入 IndexedDB（容量远大于 localStorage 的 5 MB 上限），
+// 用于断网时重新打开文档仍能显示并继续编辑上一份已同步/未同步的正文；联网后按 Yjs 增量合并。
+export type DocumentSnapshot = { userId: string; role?: string; state: string };
+export type DocumentSnapshotStore = {
+  available(): boolean;
+  load(id: string): Promise<DocumentSnapshot | null>;
+  save(id: string, snapshot: DocumentSnapshot): Promise<void>;
+  clear(id: string): Promise<void>;
+};
+const SNAPSHOT_DB = "yunhe-offline";
+const SNAPSHOT_STORE = "documents";
+const SNAPSHOT_LIMIT = 8_000_000;
+let snapshotDbPromise: Promise<IDBDatabase> | null = null;
+function openSnapshotDb(): Promise<IDBDatabase> {
+  if (!snapshotDbPromise) {
+    snapshotDbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(SNAPSHOT_DB, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) db.createObjectStore(SNAPSHOT_STORE, { keyPath: "id" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => { snapshotDbPromise = null; reject(request.error ?? new Error("indexedDB unavailable")); };
+    });
+  }
+  return snapshotDbPromise;
+}
+export function createIndexedDbSnapshotStore(): DocumentSnapshotStore {
+  const available = () => typeof indexedDB !== "undefined";
+  return {
+    available,
+    async load(id) {
+      if (!available()) return null;
+      try {
+        const db = await openSnapshotDb();
+        return await new Promise<DocumentSnapshot | null>((resolve) => {
+          const request = db.transaction(SNAPSHOT_STORE, "readonly").objectStore(SNAPSHOT_STORE).get(id);
+          request.onsuccess = () => {
+            const record = request.result as { userId?: unknown; role?: unknown; state?: unknown } | undefined;
+            resolve(record && typeof record.userId === "string" && typeof record.state === "string" ? { userId: record.userId, role: typeof record.role === "string" ? record.role : "viewer", state: record.state } : null);
+          };
+          request.onerror = () => resolve(null);
+        });
+      } catch {
+        return null;
+      }
+    },
+    async save(id, snapshot) {
+      if (!available()) return;
+      try {
+        const db = await openSnapshotDb();
+        await new Promise<void>((resolve) => {
+          const tx = db.transaction(SNAPSHOT_STORE, "readwrite");
+          tx.objectStore(SNAPSHOT_STORE).put({ id, userId: snapshot.userId, role: snapshot.role ?? "viewer", state: snapshot.state, savedAt: Date.now() });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        });
+      } catch {
+        // 本地离线缓存写入失败不影响正常同步
+      }
+    },
+    async clear(id) {
+      if (!available()) return;
+      try {
+        const db = await openSnapshotDb();
+        await new Promise<void>((resolve) => {
+          const tx = db.transaction(SNAPSHOT_STORE, "readwrite");
+          tx.objectStore(SNAPSHOT_STORE).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        });
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
 export function fromBase64(value:string) { return Uint8Array.from(atob(value), c=>c.charCodeAt(0)); }
 function toBase64(bytes:Uint8Array) { let result=""; for(const byte of bytes)result+=String.fromCharCode(byte); return btoa(result); }
 export class SyncError extends Error { constructor(message:string,public status:number){super(message);} }
@@ -26,7 +105,9 @@ export class DocumentSync {
   private timer:ReturnType<typeof setTimeout>|undefined; private flushTimer:ReturnType<typeof setTimeout>|undefined;
   private heartbeat=0; private clientId=""; private storageWarning="";
   private selection:{from:number;to:number}|null=null; private lastPresenceSent=0; private sendingPresence=false; private realtimeOpen=false;
-  constructor(readonly id:string,private emit:(state:SyncState)=>void){}
+  private draftRecovered=false; private snapshotRestored=false; private snapshotTimer:ReturnType<typeof setTimeout>|undefined;
+  private snapshotSaving=false; private snapshotPending=false;
+  constructor(readonly id:string,private emit:(state:SyncState)=>void,private snapshots:DocumentSnapshotStore=createIndexedDbSnapshotStore()){}
   setRealtimeOpen(open:boolean){this.realtimeOpen=open;}
   private publish(patch:Partial<SyncState>={}) {
     this.state={...this.state,...patch,pending:this.pending.size};
@@ -35,8 +116,46 @@ export class DocumentSync {
     }
     if(this.active)this.emit(this.state);
   }
-  async start(){this.active=true;this.clientId=crypto.randomUUID();this.doc.on("update",this.changed);window.addEventListener("beforeunload",this.beforeUnload);window.addEventListener("online",this.online);window.addEventListener("offline",this.offline);if(typeof document!=="undefined")document.addEventListener("visibilitychange",this.visibility);await this.tick();}
-  stop(){this.active=false;clearTimeout(this.timer);clearTimeout(this.flushTimer);this.doc.off("update",this.changed);window.removeEventListener("beforeunload",this.beforeUnload);window.removeEventListener("online",this.online);window.removeEventListener("offline",this.offline);if(typeof document!=="undefined")document.removeEventListener("visibilitychange",this.visibility);this.doc.destroy();}
+  async start(){this.active=true;this.clientId=crypto.randomUUID();this.doc.on("update",this.changed);window.addEventListener("beforeunload",this.beforeUnload);window.addEventListener("online",this.online);window.addEventListener("offline",this.offline);if(typeof document!=="undefined")document.addEventListener("visibilitychange",this.visibility);await this.restoreSnapshot();await this.tick();}
+  stop(){
+    clearTimeout(this.snapshotTimer);
+    if(this.state.ready&&this.state.userId&&this.snapshots.available()){
+      try{const state=toBase64(Y.encodeStateAsUpdate(this.doc));if(state.length<=SNAPSHOT_LIMIT)void this.snapshots.save(this.id,{userId:this.state.userId,role:this.state.role,state});}catch{/* ignore */}
+    }
+    this.active=false;clearTimeout(this.timer);clearTimeout(this.flushTimer);this.doc.off("update",this.changed);window.removeEventListener("beforeunload",this.beforeUnload);window.removeEventListener("online",this.online);window.removeEventListener("offline",this.offline);if(typeof document!=="undefined")document.removeEventListener("visibilitychange",this.visibility);this.doc.destroy();
+  }
+  private snapshotUserKey(){return `yunhe-snapshot-user:${this.id}`;}
+  private async restoreSnapshot(){
+    if(this.snapshotRestored)return;this.snapshotRestored=true;
+    if(!this.snapshots.available())return;
+    try{
+      const expected=typeof localStorage!=="undefined"?localStorage.getItem(this.snapshotUserKey()):null;
+      if(!expected)return;
+      const cached=await this.snapshots.load(this.id);
+      if(!this.active||!cached||cached.userId!==expected||!cached.state||cached.state.length>SNAPSHOT_LIMIT)return;
+      Y.applyUpdate(this.doc,fromBase64(cached.state),"remote");
+      this.prefix=`yunhe-draft:${encodeURIComponent(cached.userId)}:${this.id}:`;this.recover();this.draftRecovered=true;
+      if(!this.state.ready)this.publish({ready:true,connected:false,userId:cached.userId,role:cached.role==="editor"?"editor":"viewer",error:"已从本机离线缓存恢复文档，正在连接云端并自动同步…"});
+    }catch{/* 离线缓存不可用时按正常联网流程加载 */}
+  }
+  private scheduleSnapshot(){
+    if(!this.active||!this.state.ready||!this.state.userId||!this.snapshots.available())return;
+    clearTimeout(this.snapshotTimer);
+    this.snapshotTimer=setTimeout(()=>{void this.persistSnapshot();},600);
+  }
+  private async persistSnapshot(){
+    if(!this.state.ready||!this.state.userId)return;
+    if(this.snapshotSaving){this.snapshotPending=true;return;}
+    this.snapshotSaving=true;
+    try{
+      const state=toBase64(Y.encodeStateAsUpdate(this.doc));
+      if(state.length<=SNAPSHOT_LIMIT)await this.snapshots.save(this.id,{userId:this.state.userId,role:this.state.role,state});
+    }catch{/* 本地离线缓存写入失败不影响同步 */}
+    finally{
+      this.snapshotSaving=false;
+      if(this.snapshotPending){this.snapshotPending=false;this.scheduleSnapshot();}
+    }
+  }
   retry=()=>{clearTimeout(this.timer);void this.tick();};
   setSelection(from:number,to:number){
     if(!this.active||!this.state.ready)return;
@@ -72,6 +191,7 @@ export class DocumentSync {
     const item={updateId:crypto.randomUUID(),update:toBase64(update)};
     this.pending.set(item.updateId,item);this.remember(item);this.publish({error:this.storageWarning});
     clearTimeout(this.flushTimer);this.flushTimer=setTimeout(()=>void this.flush(),250);
+    this.scheduleSnapshot();
   };
   private fail(error:unknown){
     if(!this.active)return;
@@ -86,13 +206,15 @@ export class DocumentSync {
         const reply=await apiRequest<Reply>(`/api/documents/${this.id}?after=${this.cursor}&limit=100`);
         if(!this.active)return;
         if(this.state.userId&&reply.user.id!==this.state.userId)throw new SyncError("登录账号已变化，请刷新页面后继续。",401);
+        if(this.snapshots.available()){try{localStorage.setItem(this.snapshotUserKey(),reply.user.id);}catch{/* 存储不可用时离线能力自动降级 */}}
         for(const row of reply.updates){Y.applyUpdate(this.doc,fromBase64(row.update),"remote");}
         this.cursor=reply.cursor;more=reply.hasMore;
         this.publish({document:reply.document,role:reply.role,userId:reply.user.id,workspaceName:reply.workspace.name,presence:reply.presence});
       }
       if(!this.active)return;
-      if(!this.state.ready){this.prefix=`yunhe-draft:${encodeURIComponent(this.state.userId)}:${this.id}:`;this.recover();}
+      if(!this.draftRecovered){this.prefix=`yunhe-draft:${encodeURIComponent(this.state.userId)}:${this.id}:`;this.recover();this.draftRecovered=true;}
       this.publish({ready:true,connected:true,error:this.storageWarning});
+      this.scheduleSnapshot();
     }finally{this.reading=false;}
   }
   private async flush(){

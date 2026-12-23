@@ -122,8 +122,12 @@ export async function context(fileId?: string): Promise<Context> {
     // 文件级授权只做“提升”：空间里的查看者被单独授权某篇文档后，按编辑者处理。
     const workspace = await db.prepare("SELECT w.id, w.name, CASE WHEN m.role = 'viewer' AND EXISTS (SELECT 1 FROM file_grants g WHERE g.file_id = f.id AND g.user_id = m.user_id) THEN 'editor' ELSE m.role END AS role FROM files f JOIN memberships m ON m.workspace_id = f.workspace_id AND m.user_id = ? JOIN workspaces w ON w.id = f.workspace_id WHERE f.id = ?")
       .bind(user.id, fileId).first<Context["workspace"]>();
-    if (!workspace) throw new HttpError(404, "文件不存在或你没有访问权限。");
-    return { db, bucket, user, workspace };
+    if (workspace) return { db, bucket, user, workspace };
+    // 站外用户通过分享链接获得单文件访问权时，权限只作用于该文件（不改变其空间成员身份）。
+    const shared = await db.prepare("SELECT w.id, w.name, a.role AS role FROM shared_file_access a JOIN files f ON f.id = a.file_id JOIN workspaces w ON w.id = f.workspace_id WHERE a.file_id = ? AND a.user_id = ? AND f.trashed = 0 AND (a.expires_at IS NULL OR a.expires_at > ?) LIMIT 1")
+      .bind(fileId, user.id, now).first<Context["workspace"]>();
+    if (!shared) throw new HttpError(404, "文件不存在或你没有访问权限。");
+    return { db, bucket, user, workspace: shared };
   }
   let workspace = await db.prepare("SELECT w.id, w.name, m.role FROM users u JOIN memberships m ON m.workspace_id = u.active_workspace_id AND m.user_id = u.id JOIN workspaces w ON w.id = m.workspace_id WHERE u.id = ?")
     .bind(user.id).first<Context["workspace"]>();

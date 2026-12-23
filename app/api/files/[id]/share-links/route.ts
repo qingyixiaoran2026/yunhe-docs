@@ -9,8 +9,8 @@ export async function GET(_request: Request, route: RouteParams) {
     const { id } = await route.params;
     const ctx = await context(id);
     await getFile(ctx, id);
-    const rows = await ctx.db.prepare("SELECT s.token_hash AS id, s.expires_at AS expiresAt, s.created_at AS createdAt, s.password_hash IS NOT NULL AS hasPassword, u.name AS creatorName FROM share_links s JOIN users u ON u.id = s.created_by WHERE s.file_id = ? ORDER BY s.created_at DESC LIMIT 100").bind(id).all();
-    return json({ links: rows.results });
+    const rows = await ctx.db.prepare("SELECT s.token_hash AS id, s.role AS role, s.expires_at AS expiresAt, s.created_at AS createdAt, s.invite_email AS inviteEmail, s.watermark AS watermark, s.allow_copy AS allowCopy, s.password_hash IS NOT NULL AS hasPassword, u.name AS creatorName FROM share_links s JOIN users u ON u.id = s.created_by WHERE s.file_id = ? ORDER BY s.created_at DESC LIMIT 100").bind(id).all<Record<string, unknown>>();
+    return json({ links: rows.results.map((row) => ({ ...row, allowCopy: Boolean(row.allowCopy), hasPassword: Boolean(row.hasPassword) })) });
   });
 }
 
@@ -26,10 +26,23 @@ export async function POST(request: Request, route: RouteParams) {
       .bind(ctx.workspace.id, ctx.user.id)
       .first<{ role: string }>();
     if (!membership || membership.role === "viewer") {
-      throw new HttpError(403, "只有空间管理员或空间编辑者可以创建公开分享链接。");
+      throw new HttpError(403, "只有空间管理员或空间编辑者可以创建分享链接。");
     }
-    if (file.mime !== DOCUMENT_MIME) throw new HttpError(400, "只有在线文档可以创建公开分享链接。");
+    if (file.mime !== DOCUMENT_MIME) throw new HttpError(400, "只有在线文档可以创建分享链接。");
     const input = await body(request);
+    const role = input.role === undefined || input.role === null ? "viewer" : input.role;
+    if (role !== "viewer" && role !== "editor") throw new HttpError(400, "分享角色只能是只读（viewer）或可编辑（editor）。");
+    let inviteEmail: string | null = null;
+    if (input.inviteEmail !== undefined && input.inviteEmail !== null && input.inviteEmail !== "") {
+      if (typeof input.inviteEmail !== "string") throw new HttpError(400, "指定邮箱格式无效。");
+      const email = input.inviteEmail.trim().toLowerCase();
+      if (!email || email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "指定邮箱格式无效。");
+      inviteEmail = email;
+    }
+    let watermark: string | null = null;
+    if (input.watermark === true) watermark = "云合文档 · 禁止外传";
+    else if (typeof input.watermark === "string" && input.watermark.trim()) watermark = input.watermark.trim().slice(0, 60);
+    const allowCopy = input.allowCopy !== false;
     let expiresDays: number | null = null;
     if (input.expiresDays !== undefined && input.expiresDays !== null) {
       const value = Number(input.expiresDays);
@@ -45,8 +58,21 @@ export async function POST(request: Request, route: RouteParams) {
     const tokenHash = await hashShareToken(token);
     const createdAt = new Date().toISOString();
     const expiresAt = expiresDays ? new Date(Date.now() + expiresDays * 86400_000).toISOString() : null;
-    await ctx.db.prepare("INSERT INTO share_links (token_hash, file_id, workspace_id, role, created_by, expires_at, password_hash, created_at) VALUES (?, ?, ?, 'viewer', ?, ?, ?, ?)")
-      .bind(tokenHash, id, ctx.workspace.id, ctx.user.id, expiresAt, passwordHash, createdAt).run();
-    return json({ link: { id: tokenHash, url: "/share/" + token, expiresAt, createdAt, hasPassword: Boolean(passwordHash), creatorName: ctx.user.name } }, 201);
+    await ctx.db.prepare("INSERT INTO share_links (token_hash, file_id, workspace_id, role, invite_email, watermark, allow_copy, created_by, expires_at, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(tokenHash, id, ctx.workspace.id, role, inviteEmail, watermark, allowCopy ? 1 : 0, ctx.user.id, expiresAt, passwordHash, createdAt).run();
+    return json({
+      link: {
+        id: tokenHash,
+        url: "/share/" + token,
+        role,
+        expiresAt,
+        createdAt,
+        inviteEmail,
+        watermark,
+        allowCopy,
+        hasPassword: Boolean(passwordHash),
+        creatorName: ctx.user.name,
+      },
+    }, 201);
   });
 }

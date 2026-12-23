@@ -42,10 +42,14 @@ jobs:
             fi
             sleep 1
           done
-          node tests/auth-api.mjs http://127.0.0.1:8787
-          node tests/api-smoke.mjs http://127.0.0.1:8787
-          node tests/document-collaboration.mjs http://127.0.0.1:8787
-          node tests/file-permissions-api.mjs http://127.0.0.1:8787
-          node tests/share-password-api.mjs http://127.0.0.1:8787
-          node tests/search-templates-api.mjs http://127.0.0.1:8787
-          node tests/sheets-extended-api.mjs http://127.0.0.1:8787
+          # 每个脚本都会注册新账号；同一 IP 15 分钟最多注册 25 次的限流会被多个脚本累计打满，
+          # 因此在每个脚本前清空本地测试库的 rate_limits 表（不影响生产限流逻辑）。
+          clear_rate_limits() {
+            node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB \
+              --local --config dist/server/wrangler.json --persist-to .wrangler/ci-state \
+              --command "DELETE FROM rate_limits;" >/dev/null 2>&1 || true
+          }
+          for name in auth-api api-smoke document-collaboration file-permissions-api share-password-api search-templates-api sheets-extended-api sheet-collab-api comment-anchors-api share-permissions-api ai-api; do
+            clear_rate_limits
+            node tests/$name.mjs http://127.0.0.1:8787
+          done

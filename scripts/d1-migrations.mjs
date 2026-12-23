@@ -34,6 +34,10 @@ export const MIGRATION_PROBES = {
   "0021_pdf_jobs.sql": { kind: "table", name: "pdf_jobs" },
   "0022_sheet_pivot.sql": { kind: "column", table: "sheet_pages", column: "pivot" },
   "0023_security_indexes_and_rate_limits.sql": { kind: "table", name: "rate_limits" },
+  "0024_sheet_realtime_collab.sql": { kind: "table", name: "sheet_presence" },
+  "0025_comment_inline_anchor.sql": { kind: "column", table: "comments", column: "anchor_start" },
+  "0026_share_link_permissions.sql": { kind: "table", name: "shared_file_access" },
+  "0027_ai_settings.sql": { kind: "table", name: "ai_settings" },
 };
 
 export const ENSURE_MIGRATIONS_TABLE_SQL =

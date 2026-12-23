@@ -7,7 +7,7 @@ import "./share.css";
 
 type Member = { userId: string; name: string; email: string; role: string; granted: boolean; effectiveRole: string };
 type Permissions = { file: { id: string; name: string }; currentUserId: string; role: string; canManage: boolean; members: Member[] };
-type ShareLink = { id: string; expiresAt: string | null; createdAt: string; creatorName: string; hasPassword?: boolean };
+type ShareLink = { id: string; expiresAt: string | null; createdAt: string; creatorName: string; hasPassword?: boolean; role?: string; inviteEmail?: string | null; watermark?: string | null; allowCopy?: boolean };
 
 const ROLE_LABEL: Record<string, string> = { owner: "管理员", editor: "编辑者", viewer: "查看者" };
 
@@ -25,6 +25,11 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
   const [expiry, setExpiry] = useState("7");
   const [customDays, setCustomDays] = useState("14");
   const [sharePassword, setSharePassword] = useState("");
+  const [shareRole, setShareRole] = useState<"viewer" | "editor">("viewer");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [watermarkOn, setWatermarkOn] = useState(false);
+  const [watermarkText, setWatermarkText] = useState("");
+  const [allowCopyOn, setAllowCopyOn] = useState(true);
   const [creating, setCreating] = useState(false);
   const [createdUrl, setCreatedUrl] = useState("");
 
@@ -97,7 +102,14 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
       const expiresDays = expiry === "custom" ? Number(customDays) : expiry === "0" ? null : Number(expiry);
       const result = await apiRequest<{ link: ShareLink & { url: string } }>(`/api/files/${id}/share-links`, {
         method: "POST",
-        body: JSON.stringify({ expiresDays, password: sharePassword.trim() || undefined }),
+        body: JSON.stringify({
+          expiresDays,
+          password: sharePassword.trim() || undefined,
+          role: shareRole,
+          inviteEmail: inviteEmail.trim() || undefined,
+          watermark: watermarkOn ? (watermarkText.trim() || true) : false,
+          allowCopy: allowCopyOn,
+        }),
       });
       setShareLinks((current) => [result.link, ...current]);
       const url = window.location.origin + result.link.url;
@@ -225,10 +237,10 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
           ) : null}
         </section>
 
-        <section className="share-public" aria-label="公开只读链接">
+        <section className="share-public" aria-label="分享链接">
           <header>
-            <h3>公开只读链接</h3>
-            <small>拿到链接的人都能查看，不能编辑</small>
+            <h3>分享链接</h3>
+            <small>可按人分享（限定登录邮箱）或创建链接；支持水印与禁止复制导出</small>
           </header>
           {createdUrl && (
             <div className="share-public-created">
@@ -265,6 +277,10 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
                   onChange={(event) => setCustomDays(event.target.value)}
                 />
               ) : null}
+              <select aria-label="分享角色" value={shareRole} onChange={(event) => setShareRole(event.target.value === "editor" ? "editor" : "viewer")}>
+                <option value="viewer">只读</option>
+                <option value="editor">可编辑（需登录）</option>
+              </select>
               <input
                 className="share-public-password"
                 type="password"
@@ -275,10 +291,40 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
                 value={sharePassword}
                 onChange={(event) => setSharePassword(event.target.value)}
               />
-              <button type="button" disabled={creating} onClick={() => void createShareLink()}>
-                {creating ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
-                创建公开链接
-              </button>
+              <input
+                className="share-public-email"
+                type="email"
+                aria-label="指定访问邮箱"
+                placeholder="指定邮箱（可选，按人分享）"
+                maxLength={200}
+                value={inviteEmail}
+                onChange={(event) => setInviteEmail(event.target.value)}
+              />
+              <div className="share-public-options">
+                <label>
+                  <input type="checkbox" checked={watermarkOn} onChange={(event) => setWatermarkOn(event.target.checked)} />
+                  添加水印
+                </label>
+                {watermarkOn ? (
+                  <input
+                    className="share-public-watermark"
+                    type="text"
+                    aria-label="水印文字"
+                    placeholder="水印文字（默认：云合文档 · 禁止外传）"
+                    maxLength={60}
+                    value={watermarkText}
+                    onChange={(event) => setWatermarkText(event.target.value)}
+                  />
+                ) : null}
+                <label>
+                  <input type="checkbox" checked={!allowCopyOn} onChange={(event) => setAllowCopyOn(!event.target.checked)} />
+                  禁止复制与导出
+                </label>
+                <button type="button" disabled={creating} onClick={() => void createShareLink()}>
+                  {creating ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
+                  创建分享链接
+                </button>
+              </div>
             </div>
           )}
           {linksLoading ? (
@@ -300,6 +346,10 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
                       {new Date(item.createdAt).toLocaleString("zh-CN")} 创建 ·{" "}
                       {item.expiresAt ? new Date(item.expiresAt).toLocaleDateString("zh-CN") + " 过期" : "永久有效"}
                       {item.hasPassword ? " · 需密码" : ""}
+                      {item.role === "editor" ? " · 可编辑（需登录）" : " · 只读"}
+                      {item.inviteEmail ? " · 仅限 " + item.inviteEmail : ""}
+                      {item.watermark ? " · 水印" : ""}
+                      {item.allowCopy === false ? " · 禁止复制导出" : ""}
                     </small>
                   </div>
                   {canWrite && (
@@ -314,9 +364,9 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
           ) : (
             <p className="share-public-empty">还没有公开链接。</p>
           )}
-          <p className="share-public-warning">公开链接不需要登录即可查看，请只发给可信的人；随时可以撤销。</p>
+          <p className="share-public-warning">未限定邮箱的只读链接不需要登录即可查看；可编辑链接与限定邮箱链接需要对方登录云合账号，且仅作用于这篇文档。请只发给可信的人，随时可以撤销。</p>
         </section>
-        <small>新成员需先加入当前团队空间。链接不会改变文档权限；本地地址仅能在这台电脑上打开。</small>
+        <small>空间成员权限保持不变；站外用户通过分享链接只能访问被分享的这一篇文档。本地地址仅能在这台电脑上打开。</small>
         <a href="/">前往首页管理团队</a>
       </section>
     </div>

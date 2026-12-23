@@ -24,14 +24,18 @@ function execSqlFile(db, filePath) {
   }
 }
 
-await check("自动按序识别 drizzle 目录下全部 24 个 SQL 迁移文件（含 0023 安全索引与限流表）", () => {
+await check("自动按序识别 drizzle 目录下全部 28 个 SQL 迁移文件（含 0023 安全索引、0024 表格实时协同、0025 内联批注锚点、0026 分享权限、0027 AI 设置）", () => {
   const files = listMigrationFiles(join(root, "drizzle"));
-  assert.ok(files.length >= 24, "迁移文件数量应不少于 24 个");
+  assert.ok(files.length >= 28, "迁移文件数量应不少于 28 个");
   assert.equal(files[0], "0000_heavy_sebastian_shaw.sql");
   assert.ok(files.includes("0018_sheet_pages.sql"));
   assert.ok(files.includes("0021_pdf_jobs.sql"));
   assert.ok(files.includes("0022_sheet_pivot.sql"));
-  assert.equal(files[files.length - 1], "0023_security_indexes_and_rate_limits.sql");
+  assert.ok(files.includes("0023_security_indexes_and_rate_limits.sql"));
+  assert.ok(files.includes("0024_sheet_realtime_collab.sql"));
+  assert.ok(files.includes("0025_comment_inline_anchor.sql"));
+  assert.ok(files.includes("0026_share_link_permissions.sql"));
+  assert.equal(files[files.length - 1], "0027_ai_settings.sql");
   const sorted = [...files].sort();
   assert.deepEqual(files, sorted);
 });
@@ -55,7 +59,7 @@ await check("drizzle/*.sql 创建的所有业务表均已在 db/schema.ts 中完
   }
 });
 
-await check("全量 24 份 SQL 迁移在空 SQLite 上可执行，且幂等迁移支持旧库基线登记与重复执行零报错", () => {
+await check("全量 28 份 SQL 迁移在空 SQLite 上可执行，且幂等迁移支持旧库基线登记与重复执行零报错", () => {
   const drizzleDir = join(root, "drizzle");
   const files = listMigrationFiles(drizzleDir);
 
@@ -78,6 +82,17 @@ await check("全量 24 份 SQL 迁移在空 SQLite 上可执行，且幂等迁�
     fresh.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map((r) => String(r.name)),
   );
   assert.ok(tables.has("rate_limits"), "应包含 rate_limits 限流表");
+  assert.ok(tables.has("sheet_presence"), "应包含 sheet_presence 表格在线状态表");
+  const sheetCols = fresh.prepare("PRAGMA table_info(sheets)").all().map((r) => String(r.name));
+  const cellCols = fresh.prepare("PRAGMA table_info(sheet_cells)").all().map((r) => String(r.name));
+  assert.ok(sheetCols.includes("rev"), "sheets 应包含 rev 版本列");
+  assert.ok(cellCols.includes("rev"), "sheet_cells 应包含 rev 版本列");
+  const commentCols = fresh.prepare("PRAGMA table_info(comments)").all().map((r) => String(r.name));
+  assert.ok(commentCols.includes("anchor_start") && commentCols.includes("anchor_end"), "comments 应包含内联批注锚点列");
+  assert.ok(tables.has("shared_file_access"), "应包含 shared_file_access 单文件共享访问表");
+  assert.ok(tables.has("ai_settings"), "应包含 ai_settings 空间 AI 配置表");
+  const shareCols = fresh.prepare("PRAGMA table_info(share_links)").all().map((r) => String(r.name));
+  assert.ok(shareCols.includes("invite_email") && shareCols.includes("watermark") && shareCols.includes("allow_copy"), "share_links 应包含指定邮箱、水印与复制开关列");
   assert.ok(tables.has("schema_migrations"), "应包含 schema_migrations 追踪表");
   assert.ok(indexes.has("users_email_lower_idx"), "应包含大小写无关邮箱唯一索引");
   assert.ok(indexes.has("notifications_user_unread_idx"), "应包含通知未读复合索引");
@@ -97,7 +112,7 @@ await check("全量 24 份 SQL 迁移在空 SQLite 上可执行，且幂等迁�
   assert.equal(secondRun.skipped, files.length);
   fresh.close();
 
-  // 场景 2：旧库已手工跑过 0000..0022（无 schema_migrations 表），自动基线登记前 23 份并仅执行 0023
+  // 场景 2：旧库已手工跑过 0000..0026（无 schema_migrations 表），自动基线登记前 27 份并仅执行 0027
   const legacy = new DatabaseSync(":memory:");
   for (const file of files.slice(0, -1)) {
     execSqlFile(legacy, join(drizzleDir, file));
@@ -110,7 +125,7 @@ await check("全量 24 份 SQL 迁移在空 SQLite 上可执行，且幂等迁�
     log: () => {},
   });
   assert.equal(upgradeRun.baselined.length, files.length - 1);
-  assert.deepEqual(upgradeRun.applied, ["0023_security_indexes_and_rate_limits.sql"]);
+  assert.deepEqual(upgradeRun.applied, ["0027_ai_settings.sql"]);
   legacy.close();
 });
 
