@@ -31,6 +31,7 @@
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
     "@tiptap/core": "^3.32.0",
+    "@tiptap/extension-code-block-lowlight": "^3.32.0",
     "@tiptap/extension-collaboration": "^3.32.0",
     "@tiptap/extension-highlight": "^3.32.0",
     "@tiptap/extension-image": "^3.32.0",
@@ -41,8 +42,10 @@
     "@tiptap/pm": "^3.32.0",
     "@tiptap/react": "^3.32.0",
     "@tiptap/starter-kit": "^3.32.0",
+    "@tiptap/y-tiptap": "^3.0.10",
     "docx": "^9.15.1",
     "drizzle-orm": "0.45.2",
+    "lowlight": "^3.3.0",
     "lucide-react": "^1.31.0",
     "mammoth": "^1.13.0",
     "marked": "18.4.2",

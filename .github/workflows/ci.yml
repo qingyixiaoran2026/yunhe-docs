@@ -49,3 +49,7 @@ jobs:
           node tests/share-password-api.mjs http://127.0.0.1:8787
           node tests/search-templates-api.mjs http://127.0.0.1:8787
           node tests/sheets-extended-api.mjs http://127.0.0.1:8787
+          node tests/sheet-collab-api.mjs http://127.0.0.1:8787
+          node tests/comment-anchors-api.mjs http://127.0.0.1:8787
+          node tests/share-permissions-api.mjs http://127.0.0.1:8787
+          node tests/ai-api.mjs http://127.0.0.1:8787

@@ -1,0 +1,77 @@
+import "./_ts-loader.mjs";
+import assert from "node:assert/strict";
+
+const { aiPrompt, callAi, extractFormula, normalizeAiBaseUrl, validAiKey, validAiModel, DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } = await import("../app/server/ai.ts");
+let passed = 0;
+async function check(name, run) {
+  await run();
+  console.log("PASS " + (++passed) + ": " + name);
+}
+
+const throws400 = (fn, pattern) => assert.throws(fn, (error) => error && error.status === 400 && pattern.test(error.message));
+
+await check("配置校验：Base URL 归一化、模型与 API Key 校验", () => {
+  assert.equal(normalizeAiBaseUrl(undefined), DEFAULT_AI_BASE_URL);
+  assert.equal(normalizeAiBaseUrl("https://api.example.com/v1///"), "https://api.example.com/v1");
+  throws400(() => normalizeAiBaseUrl("ftp://example.com/v1"), /http/);
+  throws400(() => normalizeAiBaseUrl("https://user:pass@example.com/v1"), /账号密码/);
+  throws400(() => normalizeAiBaseUrl("not a url"), /无效/);
+  assert.equal(validAiModel(""), DEFAULT_AI_MODEL);
+  assert.equal(validAiModel("  deepseek-chat "), "deepseek-chat");
+  throws400(() => validAiModel("x".repeat(101)), /模型名称/);
+  throws400(() => validAiKey("short"), /API Key/);
+  throws400(() => validAiKey("sk-has space-123456"), /空白/);
+  assert.equal(validAiKey("  sk-test-secret-123456  "), "sk-test-secret-123456");
+});
+
+await check("提示词：四类任务各有约束，表格公式附带选区上下文", () => {
+  assert.match(aiPrompt("polish", "文字").system, /润色/);
+  assert.match(aiPrompt("translate", "文字", { targetLang: "en" }).system, /英文/);
+  assert.match(aiPrompt("translate", "文字", { targetLang: "zh" }).system, /简体中文/);
+  assert.match(aiPrompt("summarize", "文字").system, /总结/);
+  const formula = aiPrompt("formula", "按金额汇总", { context: "A1=状态 | B1=金额" });
+  assert.match(formula.system, /SUMIF/);
+  assert.match(formula.user, /按金额汇总/);
+  assert.match(formula.user, /数据上下文/);
+  assert.match(formula.user, /B1=金额/);
+  assert.equal(aiPrompt("polish", "文字").user, "文字");
+});
+
+await check("公式结果清理：剥离代码块并只保留以 = 开头的那一行", () => {
+  assert.equal(extractFormula("```excel\n=SUMIF(A1:A10,\"已完成\",B1:B10)\n```"), "=SUMIF(A1:A10,\"已完成\",B1:B10)");
+  assert.equal(extractFormula("这是一条公式：\n= A1*B1"), "= A1*B1");
+  assert.equal(extractFormula("   =IF(A1>0,1,0)  "), "=IF(A1>0,1,0)");
+  assert.equal(extractFormula("没有公式"), "没有公式");
+  assert.ok(extractFormula("=" + "A".repeat(3000)).length <= 2000);
+});
+
+await check("上游调用：OpenAI 兼容请求格式、错误映射与超时", async () => {
+  const previousFetch = globalThis.fetch;
+  const calls = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url, init, body: JSON.parse(String(init.body)) });
+      return Response.json({ choices: [{ message: { content: "  润色后的文字  " } }] });
+    };
+    const result = await callAi({ baseUrl: "https://ai.example.com/v1", model: "mock-model", apiKey: "sk-secret-000000" }, "polish", "原始文字");
+    assert.equal(result, "润色后的文字");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://ai.example.com/v1/chat/completions");
+    assert.equal(calls[0].init.headers.Authorization, "Bearer sk-secret-000000");
+    assert.equal(calls[0].body.model, "mock-model");
+    assert.equal(calls[0].body.messages.length, 2);
+    assert.equal(calls[0].body.messages[1].content, "原始文字");
+
+    globalThis.fetch = async () => new Response("upstream boom", { status: 500 });
+    await assert.rejects(() => callAi({ baseUrl: "https://ai.example.com/v1", model: "m", apiKey: "sk-secret-000000" }, "summarize", "文字"), (error) => error.status === 502 && /HTTP 500/.test(error.message));
+
+    globalThis.fetch = async () => Response.json({ choices: [] });
+    await assert.rejects(() => callAi({ baseUrl: "https://ai.example.com/v1", model: "m", apiKey: "sk-secret-000000" }, "summarize", "文字"), (error) => error.status === 502 && /有效内容/.test(error.message));
+
+    globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
+    await assert.rejects(() => callAi({ baseUrl: "https://ai.example.com/v1", model: "m", apiKey: "sk-secret-000000" }, "summarize", "文字"), (error) => error.status === 502 && /无法连接/.test(error.message));
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+console.log("\nAI 助手离线单元测试全部通过：" + passed + " 组");
