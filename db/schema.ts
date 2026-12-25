@@ -34,6 +34,8 @@ export const files = sqliteTable("files", {
   ownerId: text("owner_id").notNull().references(() => users.id),
   trashed: integer("trashed", { mode: "boolean" }).notNull().default(false),
   aiDisabled: integer("ai_disabled").notNull().default(0),
+  extractedText: text("extracted_text"),
+  extractedAt: text("extracted_at"),
   trashGroup: text("trash_group"),
   version: integer("version").notNull().default(1),
   createdAt: text("created_at").notNull(),
@@ -287,6 +289,53 @@ export const aiUsage = sqliteTable("ai_usage", {
   durationMs: integer("duration_ms").notNull().default(0),
   createdAt: text("created_at").notNull(),
 }, t => [index("ai_usage_workspace_idx").on(t.workspaceId, t.createdAt)]);
+
+// 安全审计事件（登录、密码修改、两步验证、SSO 等账号级操作）
+export const securityEvents = sqliteTable("security_events", {
+  id: text("id").primaryKey(),
+  userId: text("user_id"),
+  email: text("email").notNull().default(""),
+  action: text("action").notNull(),
+  detail: text("detail").notNull().default(""),
+  ip: text("ip").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+}, t => [index("security_events_created_idx").on(t.createdAt), index("security_events_user_idx").on(t.userId, t.createdAt)]);
+
+// 账号两步验证（TOTP）
+export const userTotp = sqliteTable("user_totp", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull().default(""),
+  pendingSecret: text("pending_secret"),
+  recoveryCodes: text("recovery_codes").notNull().default("[]"),
+  enabled: integer("enabled").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+// 工作空间 SSO（OIDC）配置与一次性登录 state
+export const ssoConfig = sqliteTable("sso_config", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  issuer: text("issuer").notNull(),
+  clientId: text("client_id").notNull(),
+  clientSecret: text("client_secret").notNull(),
+  emailDomain: text("email_domain").notNull().default(""),
+  defaultRole: text("default_role").notNull().default("editor"),
+  authorizationEndpoint: text("authorization_endpoint").notNull().default(""),
+  tokenEndpoint: text("token_endpoint").notNull().default(""),
+  userinfoEndpoint: text("userinfo_endpoint").notNull().default(""),
+  enabled: integer("enabled").notNull().default(1),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const ssoStates = sqliteTable("sso_states", {
+  state: text("state").primaryKey(),
+  workspaceId: text("workspace_id").notNull(),
+  nonce: text("nonce").notNull(),
+  returnTo: text("return_to").notNull().default("/"),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull(),
+}, t => [index("sso_states_expiry_idx").on(t.expiresAt)]);
 
 export const pdfJobs = sqliteTable("pdf_jobs", {
   id: text("id").primaryKey(),

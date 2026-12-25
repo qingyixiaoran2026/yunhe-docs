@@ -101,6 +101,7 @@ export default function AiSettingsClient() {
     <header className="ai-settings-head">
       <a href="/" className="ai-settings-back" aria-label="返回首页"><ArrowLeft size={18}/></a>
       <Sparkles size={20}/><h1>AI 助手设置</h1>
+      <nav className="ai-settings-nav"><a href="/settings/audit">审计日志</a><a href="/settings/sso">SSO 设置</a></nav>
     </header>
     <main className="ai-settings-card">
       {loading ? <div className="ai-settings-status"><LoaderCircle className="spin" size={20}/><span>正在读取 AI 设置…</span></div>

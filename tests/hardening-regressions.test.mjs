@@ -181,13 +181,13 @@ await check("D1 限流模块在窗口内超限时抛出 429，且 clearRateLimit
 await check("全文搜索在版本快照新鲜时不触发多余的 document_updates Yjs 回放查询", async () => {
   const d1 = createSqliteD1();
   d1.sqlite.exec(`
-    CREATE TABLE files (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, trashed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+    CREATE TABLE files (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, trashed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, extracted_text TEXT);
     CREATE TABLE document_versions (id TEXT PRIMARY KEY, file_id TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE document_updates (seq INTEGER PRIMARY KEY AUTOINCREMENT, file_id TEXT NOT NULL, payload TEXT NOT NULL);
     CREATE TABLE sheet_pages (id TEXT PRIMARY KEY, file_id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE sheet_cells (file_id TEXT NOT NULL, cell TEXT NOT NULL, value TEXT NOT NULL);
   `);
-  d1.sqlite.prepare("INSERT INTO files VALUES ('d_fresh','ws1','新鲜快照文档','file','application/vnd.yunhe.document',0,'2026-05-01T10:00:00.000Z')").run();
+  d1.sqlite.prepare("INSERT INTO files (id, workspace_id, name, kind, mime, trashed, updated_at) VALUES ('d_fresh','ws1','新鲜快照文档','file','application/vnd.yunhe.document',0,'2026-05-01T10:00:00.000Z')").run();
   d1.sqlite.prepare("INSERT INTO document_versions VALUES ('v1','d_fresh',?,'2026-05-01T10:00:05.000Z')").run(
     JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "普通内容" }] }] }),
   );

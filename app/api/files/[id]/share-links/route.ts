@@ -1,4 +1,4 @@
-import { api, body, context, getFile, HttpError, json, mutation, RouteParams } from "@/app/server/store";
+import { activity, api, body, context, getFile, HttpError, json, mutation, RouteParams } from "@/app/server/store";
 import { DOCUMENT_MIME } from "@/app/server/documents";
 import { hashSharePassword, hashShareToken, randomShareToken } from "@/app/server/share";
 
@@ -70,6 +70,7 @@ export async function POST(request: Request, route: RouteParams) {
           .bind(crypto.randomUUID(), invitee.id, ctx.workspace.id, id, ctx.user.id, file.name.slice(0, 80), "/share/" + token, createdAt));
       }
     }
+    statements.push(activity(ctx, "创建了分享链接", file.name + (inviteEmail ? " · 指定 " + inviteEmail : "") + (role === "editor" ? " · 可编辑" : " · 只读")));
     await ctx.db.batch(statements);
     return json({
       link: {

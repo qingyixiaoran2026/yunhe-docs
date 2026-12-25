@@ -77,7 +77,7 @@ export async function searchWorkspaceContent(db: D1Database, workspaceId: string
   const lowerQuery = query.toLowerCase();
   const like = "%" + query.replace(/[%_]/g, " ") + "%";
 
-  const [documents, sheets] = await Promise.all([
+  const [documents, sheets, attachments] = await Promise.all([
     db
       .prepare(
         "SELECT f.id, f.name, f.mime, f.updated_at AS updatedAt, v.content AS versionContent, v.created_at AS versionCreatedAt FROM files f LEFT JOIN document_versions v ON v.id = (SELECT v2.id FROM document_versions v2 WHERE v2.file_id = f.id ORDER BY v2.created_at DESC, v2.rowid DESC LIMIT 1) WHERE f.workspace_id = ? AND f.trashed = 0 AND f.kind = 'file' AND f.mime = ? ORDER BY f.updated_at DESC LIMIT 120",
@@ -97,6 +97,12 @@ export async function searchWorkspaceContent(db: D1Database, workspaceId: string
       )
       .bind(workspaceId, SHEET_MIME, like)
       .all<{ id: string; name: string; mime: string; updatedAt: string; cell: string; value: string }>(),
+    db
+      .prepare(
+        "SELECT f.id, f.name, f.mime, f.updated_at AS updatedAt, f.extracted_text AS text FROM files f WHERE f.workspace_id = ? AND f.trashed = 0 AND f.kind = 'file' AND f.extracted_text IS NOT NULL AND f.extracted_text != '' AND (f.extracted_text LIKE ? OR f.name LIKE ?) ORDER BY f.updated_at DESC LIMIT 20",
+      )
+      .bind(workspaceId, like, like)
+      .all<{ id: string; name: string; mime: string; updatedAt: string; text: string }>(),
   ]);
 
   const results: SearchHit[] = [];
@@ -172,6 +178,20 @@ export async function searchWorkspaceContent(db: D1Database, workspaceId: string
         href,
       });
     }
+  }
+
+  for (const row of attachments.results) {
+    if (results.length >= 45) break;
+    const textMatch = row.text.toLowerCase().includes(lowerQuery);
+    results.push({
+      id: row.id,
+      name: row.name,
+      mime: row.mime,
+      snippet: textMatch ? makeSnippet(row.text, query) : makeSnippet(row.text, query) || row.name,
+      updatedAt: row.updatedAt,
+      location: "附件正文",
+      href: "/?file=" + row.id,
+    });
   }
 
   return results;

@@ -20,10 +20,20 @@ export default function LoginClient(){
   const[tab,setTab]=useState<Tab>("login");
   const[name,setName]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState("");
   const[showPassword,setShowPassword]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const[twoFactorRequired,setTwoFactorRequired]=useState(false),[verificationCode,setVerificationCode]=useState("");
+  const[ssoNotice]=useState(()=>{try{return typeof window==="undefined"?"":new URLSearchParams(window.location.search).get("sso_error")||"";}catch{return "";}});
 
   function switchTab(next:Tab){
     if(busy||next===tab)return;
-    setTab(next);setError("");setPassword("");setShowPassword(false);
+    setTab(next);setError("");setPassword("");setShowPassword(false);setTwoFactorRequired(false);setVerificationCode("");
+  }
+
+  function startSso(){
+    if(busy)return;
+    const trimmedEmail=email.trim();
+    if(!trimmedEmail||!trimmedEmail.includes("@")){setError("请先填写企业邮箱，再使用企业 SSO 登录。");return;}
+    const returnTo=safeReturnTo(new URLSearchParams(window.location.search).get("return_to"));
+    window.location.href="/api/auth/sso/start?email="+encodeURIComponent(trimmedEmail)+"&return_to="+encodeURIComponent(returnTo);
   }
 
   async function submit(event:FormEvent<HTMLFormElement>){
@@ -36,13 +46,19 @@ export default function LoginClient(){
     if(tab==="register"&&password.length<8){setError("密码至少需要 8 个字符。");return;}
     setBusy(true);
     try{
+      const loginBody:Record<string,string>={email:trimmedEmail,password};
+      if(twoFactorRequired){
+        if(!verificationCode.trim())throw new Error("请输入两步验证码或恢复码。");
+        if(/^\d{6}$/.test(verificationCode.trim()))loginBody.totpCode=verificationCode.trim();else loginBody.recoveryCode=verificationCode.trim();
+      }
       const response=await fetch(tab==="register"?"/api/auth/register":"/api/auth/login",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify(tab==="register"?{name:name.trim(),email:trimmedEmail,password}:{email:trimmedEmail,password}),
+        body:JSON.stringify(tab==="register"?{name:name.trim(),email:trimmedEmail,password}:loginBody),
       });
-      const payload=await response.json().catch(()=>({})) as {error?:string};
+      const payload=await response.json().catch(()=>({})) as {error?:string;twoFactorRequired?:boolean};
       if(!response.ok)throw new Error(payload.error||"操作失败，请稍后重试。");
+      if(payload.twoFactorRequired){setTwoFactorRequired(true);setVerificationCode("");setBusy(false);return;}
       // 只允许跳回站内相对路径，默认回首页。
       window.location.href=safeReturnTo(new URLSearchParams(window.location.search).get("return_to"));
     }catch(caught){
@@ -97,12 +113,22 @@ export default function LoginClient(){
               <button type="button" className="login-eye" aria-label={showPassword?"隐藏密码":"显示密码"} aria-pressed={showPassword} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button>
             </span>
           </label>
+          {twoFactorRequired&&<label className="login-field">
+            <span>两步验证码<em>（6 位数字，或一个未使用的恢复码）</em></span>
+            <input name="verificationCode" value={verificationCode} onChange={event=>setVerificationCode(event.target.value)} placeholder="输入验证器中的 6 位验证码或恢复码" maxLength={32} autoComplete="one-time-code" inputMode="numeric" autoFocus disabled={busy}/>
+            <small className="login-2fa-hint">该账号已开启两步验证，请打开验证器 App 查看验证码。<button type="button" onClick={()=>{setTwoFactorRequired(false);setVerificationCode("");setError("");}} disabled={busy}>返回上一步</button></small>
+          </label>}
+          {ssoNotice&&!error&&<div className="login-error" role="alert"><Info size={15}/><span>{ssoNotice}</span></div>}
           {error&&<div className="login-error" role="alert"><Info size={15}/><span>{error}</span></div>}
           <button className="login-submit" type="submit" disabled={busy}>
             {busy?<LoaderCircle className="spin" size={18}/>:registering?<UserPlus size={17}/>:<LogIn size={17}/>}
-            {busy?(registering?"正在创建账号…":"正在登录…"):registering?"注册并进入":"登录"}
+            {busy?(registering?"正在创建账号…":"正在登录…"):registering?"注册并进入":twoFactorRequired?"验证并登录":"登录"}
           </button>
         </form>
+        {!registering&&<div className="login-sso">
+          <button type="button" className="login-sso-button" onClick={startSso} disabled={busy}><ShieldCheck size={15}/>使用企业 SSO 登录</button>
+          <small>填写企业邮箱后点击，将跳转到企业身份提供方进行登录。</small>
+        </div>}
         <div className="login-note">
           <Info size={15}/>
           <span><strong>首次使用请先注册。</strong>注册后会自动创建你的工作空间；团队协作需要空间管理员发送邀请链接。忘记密码请联系部署管理员重置。</span>

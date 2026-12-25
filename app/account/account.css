@@ -73,3 +73,12 @@
   .account-card{padding:18px 15px}
   .account-button{font-size:11.5px}
 }
+.account-2fa-setup,.account-2fa-disable{display:flex;flex-direction:column;gap:4px}
+.account-2fa-secret{margin:4px 0 8px;padding:10px 12px;border:1px dashed #9db8ff;border-radius:9px;background:#f4f7ff;text-align:center}
+.account-2fa-secret code{font-family:Consolas,"Courier New",monospace;font-size:15px;letter-spacing:1.5px;color:#245bdb;word-break:break-all;user-select:all}
+.account-2fa-link{display:block;margin:2px 0 8px;padding:8px 10px;border-radius:8px;background:#f6f8fb;border:1px solid #e5e8f0;font-family:Consolas,"Courier New",monospace;font-size:11px;color:#565b65;word-break:break-all;user-select:all}
+.account-recovery-box{margin:8px 0 12px;padding:12px 14px;border:1px solid #ffd591;border-radius:10px;background:#fffaf0;display:flex;flex-direction:column;gap:8px}
+.account-recovery-box strong{font-size:12.5px;color:#8a5a00}
+.account-recovery-box small{font-size:11px;color:#8a6a3a;line-height:1.6}
+.account-recovery-codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.account-recovery-codes code{padding:5px 8px;border-radius:6px;background:#fff;border:1px solid #f0dcb0;font-family:Consolas,"Courier New",monospace;font-size:12.5px;color:#3f434b;text-align:center;user-select:all}

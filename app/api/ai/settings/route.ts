@@ -1,4 +1,4 @@
-import { api, body, context, HttpError, json, mutation, owner } from "@/app/server/store";
+import { activity, api, body, context, HttpError, json, mutation, owner } from "@/app/server/store";
 import { encryptAiKey, isEncryptedAiKey, normalizeAiBaseUrl, validAiKey, validAiModel } from "@/app/server/ai";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,10 @@ export async function PUT(request: Request) {
     owner(ctx);
     const input = await body(request);
     if (input.clear === true) {
-      await ctx.db.prepare("DELETE FROM ai_settings WHERE workspace_id = ?").bind(ctx.workspace.id).run();
+      await ctx.db.batch([
+        ctx.db.prepare("DELETE FROM ai_settings WHERE workspace_id = ?").bind(ctx.workspace.id),
+        activity(ctx, "清除了 AI 设置", ctx.workspace.name),
+      ]);
       return json({ configured: false });
     }
     const baseUrl = normalizeAiBaseUrl(input.baseUrl);
@@ -44,10 +47,12 @@ export async function PUT(request: Request) {
       storedKey = await encryptAiKey(ctx.db, validAiKey(input.apiKey));
     }
     const now = new Date().toISOString();
-    await ctx.db
-      .prepare("INSERT INTO ai_settings (workspace_id, base_url, model, api_key, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET base_url = excluded.base_url, model = excluded.model, api_key = excluded.api_key, updated_at = excluded.updated_at")
-      .bind(ctx.workspace.id, baseUrl, model, storedKey, now)
-      .run();
+    await ctx.db.batch([
+      ctx.db
+        .prepare("INSERT INTO ai_settings (workspace_id, base_url, model, api_key, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET base_url = excluded.base_url, model = excluded.model, api_key = excluded.api_key, updated_at = excluded.updated_at")
+        .bind(ctx.workspace.id, baseUrl, model, storedKey, now),
+      activity(ctx, "更新了 AI 设置", model),
+    ]);
     return json({ configured: true, baseUrl, model, updatedAt: now, keyEncrypted: true });
   });
 }

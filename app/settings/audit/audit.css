@@ -1,0 +1,46 @@
+.audit-page{min-height:100vh;background:#f3f5f7;color:#1f2329;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;padding:0 16px 48px}
+.audit-head{max-width:1080px;margin:0 auto;height:64px;display:flex;align-items:center;gap:9px;color:#3370ff}
+.audit-head h1{font-size:16px;margin:0;font-weight:600;color:#245bdb}
+.audit-back{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#606671;text-decoration:none}
+.audit-back:hover{background:#e9ecf2}
+.audit-nav{margin-left:auto;display:flex;gap:14px}
+.audit-nav a{font-size:12.5px;color:#3370ff;text-decoration:none}
+.audit-nav a:hover{text-decoration:underline}
+.audit-stats{max-width:1080px;margin:8px auto 14px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.audit-stats>div{background:#fff;border:1px solid #e4e7f0;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px}
+.audit-stats strong{font-size:20px;color:#1f2329;font-weight:600}
+.audit-stats span{font-size:11.5px;color:#8a909c}
+.audit-card{max-width:1080px;margin:0 auto;background:#fff;border:1px solid #e4e7f0;border-radius:14px;padding:16px 18px;box-shadow:0 8px 24px #1f23290a}
+.audit-error{text-align:center;padding:36px 24px;display:flex;flex-direction:column;align-items:center;gap:8px;color:#646a73}
+.audit-error strong{font-size:15px;color:#1f2329}
+.audit-error p{margin:0;font-size:12.5px;line-height:1.7}
+.audit-error a{font-size:12.5px;color:#3370ff}
+.audit-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.audit-search{display:flex;align-items:center;gap:6px;flex:1;min-width:200px;height:34px;border:1px solid #dee2ec;border-radius:8px;padding:0 10px;color:#8a909c;background:#fbfcfe}
+.audit-search input{flex:1;border:0;outline:0;background:transparent;font-size:12.5px;color:#1f2329;min-width:0}
+.audit-filters select{height:34px;border:1px solid #dee2ec;border-radius:8px;padding:0 8px;font-size:12px;color:#3f434b;background:#fff}
+.audit-search-btn,.audit-icon-btn,.audit-export{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 12px;border-radius:8px;font-size:12.5px;cursor:pointer;text-decoration:none}
+.audit-search-btn{background:#3370ff;color:#fff;border:1px solid #3370ff}
+.audit-icon-btn{border:1px solid #dee2ec;background:#f7f9fc;color:#3370ff}
+.audit-icon-btn:disabled{opacity:.6;cursor:default}
+.audit-export{margin-left:auto;border:1px solid #dee2ec;background:#f7f9fc;color:#245bdb}
+.audit-table-wrap{overflow-x:auto;border:1px solid #e9ecf2;border-radius:10px}
+.audit-table{width:100%;border-collapse:collapse;font-size:12px;color:#3f434b}
+.audit-table th,.audit-table td{padding:9px 10px;text-align:left;border-bottom:1px solid #f0f2f6;vertical-align:top}
+.audit-table th{background:#f8fafc;color:#7c8390;font-weight:500;white-space:nowrap}
+.audit-table tr:last-child td{border-bottom:0}
+.audit-table td strong{display:block;font-weight:600;color:#1f2329}
+.audit-table td small{display:block;font-size:11px;color:#8a909c;margin-top:2px}
+.audit-time{white-space:nowrap;color:#646a73}
+.audit-target{max-width:240px;word-break:break-word}
+.audit-ip{font-family:Consolas,"Courier New",monospace;font-size:11px;color:#646a73;white-space:nowrap}
+.audit-tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;white-space:nowrap;background:#eef2f8;color:#4e5969}
+.audit-tag.auth{background:#eaf1ff;color:#245bdb}
+.audit-tag.member{background:#eef8f1;color:#1f7a4d}
+.audit-tag.share{background:#fff4e5;color:#8a5a00}
+.audit-tag.ai{background:#f3edff;color:#5b3cc4}
+.audit-empty,.audit-loading{font-size:12.5px;color:#8a909c;text-align:center;padding:24px 0;display:flex;align-items:center;justify-content:center;gap:6px;margin:0}
+.audit-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:12px;color:#646a73}
+.audit-pager button{height:30px;padding:0 12px;border:1px solid #dee2ec;border-radius:7px;background:#f7f9fc;color:#3370ff;font-size:12px;cursor:pointer;margin-left:6px}
+.audit-pager button:disabled{opacity:.5;cursor:default}
+@media (max-width:760px){.audit-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.audit-head{flex-wrap:wrap;height:auto;padding:12px 0}.audit-nav{margin-left:0}}

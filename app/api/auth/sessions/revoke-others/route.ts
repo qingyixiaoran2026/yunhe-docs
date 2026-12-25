@@ -1,5 +1,6 @@
 import { api, HttpError, json, mutation, requireDb } from "@/app/server/store";
 import { hashToken, parseCookies, resolveSessionUser, SESSION_COOKIE } from "@/app/server/session";
+import { recordSecurityEvent, securityEventFromRequest } from "@/app/server/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export async function POST(request: Request) {
 
     await db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?")
       .bind(user.id, await hashToken(token)).run();
+    await recordSecurityEvent(db, securityEventFromRequest(request, { userId: user.id, email: user.email, action: "退出其他设备", detail: "保留当前设备会话" }));
 
     return json({ ok: true });
   });
