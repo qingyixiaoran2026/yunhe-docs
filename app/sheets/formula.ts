@@ -61,6 +61,7 @@ function numeric(value: string): number | null {
 
 type Token =
   | { k: "num"; v: number }
+  | { k: "err"; v: FormulaErrorCode }
   | { k: "str"; v: string }
   | { k: "quoted"; v: string }
   | { k: "ident"; v: string }
@@ -135,6 +136,14 @@ function tokenize(source: string): Token[] {
       tokens.push({ k: "quoted", v: text });
       continue;
     }
+    if (char === "#") {
+      const upper = source.slice(index).toUpperCase();
+      const code = [...ERROR_CODES].find((item) => upper.startsWith(item));
+      if (!code) throw new InvalidFormula();
+      tokens.push({ k: "err", v: code as FormulaErrorCode });
+      index += code.length;
+      continue;
+    }
     if (IDENT_START.test(char)) {
       let end = index + 1;
       while (end < source.length && IDENT_PART.test(source[end])) end += 1;
@@ -165,6 +174,7 @@ function tokenize(source: string): Token[] {
 
 type Node =
   | { k: "num"; v: number }
+  | { k: "err"; v: FormulaErrorCode }
   | { k: "str"; v: string }
   | { k: "bool"; v: boolean }
   | { k: "ref"; sheet: string | null; col: number; row: number }
@@ -271,6 +281,10 @@ class Parser {
     if (token.k === "num") {
       this.next();
       return { k: "num", v: token.v };
+    }
+    if (token.k === "err") {
+      this.next();
+      return { k: "err", v: token.v };
     }
     if (token.k === "str") {
       this.next();
@@ -490,6 +504,8 @@ function evaluateNode(node: Node, ctx: EvalContext, sheet: string): FormulaScala
   switch (node.k) {
     case "num":
       return { t: "num", v: node.v };
+    case "err":
+      return err(node.v);
     case "str":
       return { t: "text", v: node.v };
     case "bool":
@@ -1331,6 +1347,79 @@ export function referencedSheets(raw: string): string[] {
     }
   }
   return [...names];
+}
+
+export type FormulaRefReplacement = { col: number; row: number } | null;
+export type FormulaRefInfo = { col: number; row: number; absCol: boolean; absRow: boolean };
+
+/**
+ * 只改写公式里的同表单元格引用（跳过字符串、工作表名与函数名）。
+ * replacer 返回 null 表示该引用失效，输出 #REF!；带工作表前缀的跨表引用保持原样。
+ */
+export function mapFormulaRefs(raw: string, replacer: (ref: FormulaRefInfo) => FormulaRefReplacement): string {
+  if (!raw.startsWith("=")) return raw;
+  let out = "";
+  let index = 0;
+  const length = raw.length;
+  while (index < length) {
+    const char = raw[index];
+    if (char === '"' || char === "'") {
+      const quote = char;
+      out += char;
+      index += 1;
+      while (index < length) {
+        const current = raw[index];
+        out += current;
+        if (current === quote) {
+          if (raw[index + 1] === quote) {
+            out += raw[index + 1];
+            index += 2;
+            continue;
+          }
+          index += 1;
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    const previous = index > 0 ? raw[index - 1] : "";
+    const canStart = /[A-Za-z$]/.test(char) && !/[A-Za-z0-9_$]/.test(previous);
+    if (canStart) {
+      const match = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,4})(?![A-Za-z0-9_])/.exec(raw.slice(index));
+      if (match) {
+        const end = index + match[0].length;
+        const after = raw[end] || "";
+        const sheetQualified = after === "!" || previous === "!";
+        const colText = match[2].toUpperCase();
+        let col = 0;
+        for (const item of colText) col = col * 26 + item.charCodeAt(0) - 64;
+        const row = Number(match[4]);
+        if (!sheetQualified && after !== "(" && row >= 1 && row <= 100000) {
+          const replacement = replacer({ col, row, absCol: match[1] === "$", absRow: match[3] === "$" });
+          out += replacement ? match[1] + columnLabel(replacement.col - 1) + match[3] + String(replacement.row) : "#REF!";
+          index = end;
+          continue;
+        }
+        out += match[0];
+        index = end;
+        continue;
+      }
+    }
+    out += char;
+    index += 1;
+  }
+  return out;
+}
+
+// 复制/粘贴公式时按偏移量平移相对引用（带 $ 的部分保持不变），越界输出 #REF!
+export function translateFormula(raw: string, rowDelta: number, colDelta: number): string {
+  if (!raw.startsWith("=") || (rowDelta === 0 && colDelta === 0)) return raw;
+  return mapFormulaRefs(raw, (ref) => {
+    const col = ref.absCol ? ref.col : ref.col + colDelta;
+    const row = ref.absRow ? ref.row : ref.row + rowDelta;
+    return col < 1 || row < 1 ? null : { col, row };
+  });
 }
 
 export function formatNumber(value: number): string {

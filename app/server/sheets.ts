@@ -5,13 +5,13 @@ export const SHEET_MIME = "application/vnd.yunhe.sheet";
 export const SHEET_DEFAULT_COLS = 12;
 export const SHEET_DEFAULT_ROWS = 30;
 export const SHEET_MIN_COLS = 4;
-export const SHEET_MAX_COLS = 26;
+export const SHEET_MAX_COLS = 52;
 export const SHEET_MIN_ROWS = 5;
-export const SHEET_MAX_ROWS = 200;
+export const SHEET_MAX_ROWS = 1000;
 export const SHEET_VALUE_LIMIT = 4000;
 
-// 单元格编号：A1–ZZ200（列 A–ZZ，行 1–200）。
-const CELL_PATTERN = /^([A-Z]{1,2})([1-9]|[1-9][0-9]|1[0-9]{2}|200)$/;
+// 单元格编号：A1–AZ1000（列 A–AZ，行 1–1000）。
+const CELL_PATTERN = /^([A-Z]{1,2})([1-9]|[1-9][0-9]|[1-9][0-9]{2}|1000)$/;
 
 export function columnIndex(label: string): number {
   let index = 0;
@@ -22,13 +22,13 @@ export function columnIndex(label: string): number {
 export function validCell(value: unknown): string {
   if (typeof value !== "string") throw new HttpError(400, "单元格编号无效。");
   const cell = value.trim().toUpperCase();
-  if (!CELL_PATTERN.test(cell)) throw new HttpError(400, "单元格编号无效，应为 A1–ZZ200。");
+  if (!CELL_PATTERN.test(cell)) throw new HttpError(400, "单元格编号无效，应为 A1–AZ1000。");
   return cell;
 }
 
 export function cellPosition(cell: string): { col: number; row: number } {
   const match = CELL_PATTERN.exec(cell);
-  if (!match) throw new HttpError(400, "单元格编号无效，应为 A1–ZZ200。");
+  if (!match) throw new HttpError(400, "单元格编号无效，应为 A1–AZ1000。");
   return { col: columnIndex(match[1]), row: Number(match[2]) };
 }
 

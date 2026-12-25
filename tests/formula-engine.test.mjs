@@ -1,7 +1,7 @@
 import "./_ts-loader.mjs";
 import assert from "node:assert/strict";
 
-const { displayValue, referencedSheets, formatNumber } = await import("../app/sheets/formula.ts");
+const { displayValue, referencedSheets, formatNumber, translateFormula, mapFormulaRefs } = await import("../app/sheets/formula.ts");
 
 let passed = 0;
 async function check(name, run) {
@@ -222,6 +222,21 @@ await check("跨工作表引用：按工作表名解析，支持中文名、带�
   assert.equal(displayValue("A1", cyclic["Sheet1!A1"], (ref) => cyclic[ref], new Map(), "Sheet1"), "0");
   assert.deepEqual(referencedSheets("=SUM(Sheet2!A1:A3)+'My Sheet'!B2").sort(), ["My Sheet", "Sheet2"]);
   assert.deepEqual(referencedSheets("=SUM(A1:A3)"), []);
+});
+
+
+await check("复制公式相对引用平移：相对/绝对/区域/跨表/字符串/函数名/越界 #REF!", () => {
+  assert.equal(translateFormula("=A1+B2", 1, 1), "=B2+C3");
+  assert.equal(translateFormula("=$A$1+A$1+$A1", 1, 1), "=$A$1+B$1+$A2");
+  assert.equal(translateFormula("=SUM(A1:B2)", 1, 0), "=SUM(A2:B3)");
+  assert.equal(translateFormula("=A1*2", 0, 0), "=A1*2");
+  assert.equal(translateFormula("=Sheet2!A1+LOG10(A1)", 1, 0), "=Sheet2!A1+LOG10(A2)");
+  assert.equal(translateFormula('="A1"&A1', 1, 0), '="A1"&A2');
+  assert.equal(translateFormula("=A1", 0, -1), "=#REF!");
+  assert.equal(translateFormula("=A1", -1, 0), "=#REF!");
+  assert.equal(evalIn("=#REF!+1"), "#REF!");
+  assert.equal(evalIn("=IFERROR(#DIV/0!,5)"), "5");
+  assert.equal(mapFormulaRefs("=A1+B1", (ref) => (ref.col === 1 ? null : { col: ref.col, row: ref.row })), "=#REF!+B1");
 });
 
 await check("formatNumber 与展示层数字格式保持不变", () => {

@@ -34,7 +34,7 @@ function escapeCsvCell(value: string) {
   return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
 }
 
-export function parseCsvMatrix(rawText: string, maxRows = 200, maxCols = 26): string[][] {
+export function parseCsvMatrix(rawText: string, maxRows = 1000, maxCols = 52): string[][] {
   const text = rawText.replace(/^\ufeff/, "");
   const rows: string[][] = [];
   let row: string[] = [];
@@ -116,24 +116,24 @@ export async function parseSheetFile(file: File): Promise<ParsedSheet> {
   }
   const isCsv = lowerName.endsWith(".csv") || (file.type || "").toLowerCase().includes("csv");
   const aoa: unknown[][] = isCsv
-    ? parseCsvMatrix(await file.text(), 200, 26)
+    ? parseCsvMatrix(await file.text(), 1000, 52)
     : await readSheet(file);
   if (!aoa.length) throw new Error("文件里没有可读取的表格数据。");
 
   const cells: { cell: string; value: string }[] = [];
   let maxCol = 0;
   aoa.forEach((row, rowIndex) => {
-    if (rowIndex >= 200 || !Array.isArray(row)) return;
+    if (rowIndex >= 1000 || !Array.isArray(row)) return;
     row.forEach((value, colIndex) => {
-      if (colIndex >= 26) return;
+      if (colIndex >= 52) return;
       const text = formatCellValue(value);
       if (!text) return;
       cells.push({ cell: cellName(colIndex, rowIndex), value: text.slice(0, 4000) });
       maxCol = Math.max(maxCol, colIndex + 1);
     });
   });
-  const rows = Math.min(200, Math.max(5, aoa.length));
-  const cols = Math.min(26, Math.max(4, maxCol));
+  const rows = Math.min(1000, Math.max(5, aoa.length));
+  const cols = Math.min(52, Math.max(4, maxCol));
   if (!cells.length) throw new Error("这张表里没有可导入的内容。");
   return { rows, cols, cells };
 }

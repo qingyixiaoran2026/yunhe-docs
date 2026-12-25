@@ -154,7 +154,7 @@ expect(await putCell(owner.cookie, id, "A4", "a".repeat(4001)), 400, "超过 400
 expect(await putCell(owner.cookie, id, "A4", "a".repeat(4000)), 200, "4000 字符上限");
 expect(await call("/api/sheets/" + id, { method: "PATCH", cookie: owner.cookie, data: {} }), 400, "空 PATCH");
 expect(await call("/api/sheets/" + id, { method: "PATCH", cookie: owner.cookie, data: { color: "green" } }), 400, "未知字段");
-for (const [label, data] of [["cols=3", { cols: 3 }], ["cols=27", { cols: 27 }], ["cols=6.5", { cols: 6.5 }], ["rows=4", { rows: 4 }], ["rows=201", { rows: 201 }]]) {
+for (const [label, data] of [["cols=3", { cols: 3 }], ["cols=53", { cols: 53 }], ["cols=6.5", { cols: 6.5 }], ["rows=4", { rows: 4 }], ["rows=1001", { rows: 1001 }]]) {
   expect(await call("/api/sheets/" + id, { method: "PATCH", cookie: owner.cookie, data }), 400, "尺寸校验 " + label);
 }
 expect(await call("/api/sheets/" + id, { method: "PATCH", cookie: owner.cookie, data: { name: "/" } }), 400, "非法名称");

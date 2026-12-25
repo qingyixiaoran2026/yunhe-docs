@@ -1,7 +1,7 @@
 "use client";
 import {lazy,memo,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {AlertCircle,AlignCenter,AlignLeft,AlignRight,ArrowDown,ArrowLeft,ArrowUp,Bold,CheckCheck,ClipboardPaste,Columns3,Copy,Download,Eye,FileSpreadsheet,Italic,LoaderCircle,PaintBucket,Palette,Pin,Printer,Redo2,RefreshCw,Rows3,Search,Sparkles,Table,Undo2,Upload,X} from "lucide-react";
-import {cellName,columnLabel,displayValue,formatCellDisplay,referencedSheets,type CellNumberFormat,type FormulaCache,type FormulaLookup} from "../formula";
+import {cellName,columnLabel,displayValue,formatCellDisplay,referencedSheets,translateFormula,type CellNumberFormat,type FormulaCache,type FormulaLookup} from "../formula";
 import {conditionalMatches,type ConditionalRule,type ValidationRule} from "../sheet-rules";
 import {type SheetChart} from "../sheet-charts";
 import {type PivotConfig} from "../sheet-pivot";
@@ -97,7 +97,7 @@ function mergeCells(previous: Record<string, SheetCell>, incoming: Snapshot["cel
 }
 
 function parseCellRef(cell: string): { col: number; row: number } | null {
-  const match = /^([A-Z]{1,2})([1-9][0-9]{0,2})$/.exec(cell.trim().toUpperCase());
+  const match = /^([A-Z]{1,2})([1-9][0-9]{0,3})$/.exec(cell.trim().toUpperCase());
   if (!match) return null;
   let col = 0;
   for (const char of match[1]) col = col * 26 + char.charCodeAt(0) - 64;
@@ -168,6 +168,7 @@ type GridCellProps = {
   isSelected: boolean;
   isActive: boolean;
   readOnly: boolean;
+  width?: number;
   peerActive?: { name: string; color: string };
   peerOutline?: string;
   onSelect: (col: number, row: number, shiftKey: boolean, target: HTMLDivElement) => void;
@@ -195,6 +196,7 @@ const GridCell = memo(function GridCell({
   isSelected,
   isActive,
   readOnly,
+  width,
   peerActive,
   peerOutline,
   onSelect,
@@ -207,6 +209,7 @@ const GridCell = memo(function GridCell({
   const raw = style?.value ?? "";
   const bg = condBg || style?.background || undefined;
   const tdStyle = {
+    ...(width ? { width: width + "px", minWidth: width + "px", maxWidth: width + "px" } : {}),
     ...(bg || style?.border ? { background: bg, border: style?.border ? "1px solid #7fa38f" : undefined } : {}),
     ...(peerActive ? { boxShadow: "inset 0 0 0 2px " + peerActive.color } : peerOutline ? { boxShadow: "inset 0 0 0 1px " + peerOutline } : {}),
   };
@@ -347,6 +350,10 @@ function SheetEditor({ id }: { id: string }) {
   const saveFailedRef = useRef(false);
   const offlineQueueRef = useRef<QueuedCellWrite[]>([]);
   const offlineLoadedRef = useRef(false);
+  const widthsLoadedRef = useRef(false);
+  const clipboardMetaRef = useRef<{ text: string; col: number; row: number } | null>(null);
+  const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  const [vRange, setVRange] = useState<{ start: number; end: number } | null>(null);
   const flushingOfflineRef = useRef(false);
   const flushOfflineRef = useRef<(() => Promise<void>) | null>(null);
   const [offlinePending, setOfflinePending] = useState(0);
@@ -470,6 +477,16 @@ function SheetEditor({ id }: { id: string }) {
         const queued = loadSheetQueue(id);
         offlineQueueRef.current = queued;
         if (queued.length) setOfflinePending(queued.length);
+      }
+      if (!widthsLoadedRef.current) {
+        widthsLoadedRef.current = true;
+        try {
+          const rawWidths = localStorage.getItem("yunhe:sheet-colw:" + id);
+          if (rawWidths) {
+            const parsedWidths = JSON.parse(rawWidths) as unknown;
+            if (parsedWidths && typeof parsedWidths === "object" && !Array.isArray(parsedWidths)) setColWidths(parsedWidths as Record<string, number>);
+          }
+        } catch { /* 忽略损坏的列宽设置 */ }
       }
       let incomingCells = data.cells;
       const queuedValues = queuedValuesForPage(offlineQueueRef.current, data.sheet.pageId);
@@ -1260,6 +1277,7 @@ function SheetEditor({ id }: { id: string }) {
     if (!selectedCells.length) return;
     const text = selectionTsv();
     clipboardRef.current = text;
+    clipboardMetaRef.current = { text, col: bounds.minCol, row: bounds.minRow };
     try { await navigator.clipboard.writeText(text); setNotice("已复制 " + selectedCells.length + " 个单元格。"); }
     catch { setNotice("已复制到表格剪贴板，可在本表格内粘贴。"); }
   }
@@ -1267,19 +1285,27 @@ function SheetEditor({ id }: { id: string }) {
   async function pasteSelection() {
     if (!canEdit) return;
     let text = clipboardRef.current;
-    try { const external = await navigator.clipboard.readText(); if (external) text = external; } catch { /* 浏览器不允许读取时使用表格内剪贴板 */ }
+    let internal = true;
+    try {
+      const external = await navigator.clipboard.readText();
+      if (external) { text = external; internal = Boolean(clipboardRef.current) && external === clipboardRef.current; }
+    } catch { /* 浏览器不允许读取时使用表格内剪贴板 */ }
     if (!text) { setNotice("剪贴板没有可粘贴的内容。"); return; }
+    const meta = internal ? clipboardMetaRef.current : null;
+    const rowDelta = meta ? bounds.minRow - meta.row : 0;
+    const colDelta = meta ? bounds.minCol - meta.col : 0;
     const matrix = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((line) => line.split("\t"));
     const updates: { cell: string; value: string }[] = [];
     matrix.forEach((line, rowOffset) => {
       if (bounds.minRow + rowOffset >= rows) return;
-      line.forEach((value, colOffset) => {
+      line.forEach((rawValue, colOffset) => {
         if (bounds.minCol + colOffset >= cols) return;
+        const value = meta && rawValue.startsWith("=") ? translateFormula(rawValue, rowDelta, colDelta) : rawValue;
         updates.push({ cell: cellName(bounds.minCol + colOffset, bounds.minRow + rowOffset), value: value.slice(0, 4000) });
       });
     });
     if (!updates.length) return;
-    try { await writeBatch(updates); setNotice("已粘贴 " + updates.length + " 个单元格。"); }
+    try { await writeBatch(updates); setNotice("已粘贴 " + updates.length + " 个单元格" + (meta && (rowDelta !== 0 || colDelta !== 0) ? "（公式引用已按位置自动调整）" : "") + "。"); }
     catch { /* 错误已提示 */ }
   }
 
@@ -1364,6 +1390,97 @@ function SheetEditor({ id }: { id: string }) {
     } finally {
       setResizing(false);
     }
+  }
+
+  const pageWidthKey = activePageId ?? meta?.pageId ?? "";
+  const widthFor = (col: number): number => colWidths[pageWidthKey + ":" + col] ?? 96;
+
+  function startColResize(event: React.PointerEvent, col: number) {
+    if (!canEdit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = widthFor(col);
+    const key = pageWidthKey + ":" + col;
+    const clamp = (value: number) => Math.max(48, Math.min(420, Math.round(value)));
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = clamp(startWidth + moveEvent.clientX - startX);
+      setColWidths((previous) => (previous[key] === next ? previous : { ...previous, [key]: next }));
+    };
+    const onUp = (upEvent: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      const finalWidth = clamp(startWidth + upEvent.clientX - startX);
+      setColWidths((previous) => {
+        const next = { ...previous, [key]: finalWidth };
+        try { localStorage.setItem("yunhe:sheet-colw:" + id, JSON.stringify(next)); } catch { /* 存储不可用时只保留本次会话的列宽 */ }
+        return next;
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  async function changeStructure(action: "insertRow" | "deleteRow" | "insertCol" | "deleteCol") {
+    if (!meta || !canEdit) return;
+    const pageId = activePageRef.current;
+    if (!pageId) return;
+    const index = action === "insertRow" || action === "deleteRow" ? selection.row + 1 : selection.col + 1;
+    setSaveState("saving");
+    try {
+      const response = await fetch("/api/sheets/" + id + "/structure", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pageId, action, index }),
+      });
+      const data = await response.json().catch(() => ({})) as { cols?: number; rows?: number; error?: string };
+      if (!response.ok) throw new Error(data.error || "表格结构修改失败。");
+      setPageCells({});
+      pendingPagesRef.current.clear();
+      undoStack.current = [];
+      redoStack.current = [];
+      syncHistoryFlags();
+      setEditing(null);
+      setSaveState("saved");
+      await load(false, pageId);
+      setNotice(action === "insertRow" ? "已在第 " + index + " 行插入空行。" : action === "deleteRow" ? "已删除第 " + index + " 行。" : action === "insertCol" ? "已在 " + columnLabel(index - 1) + " 列前插入空列。" : "已删除 " + columnLabel(index - 1) + " 列。");
+    } catch (error) {
+      setSaveState("error");
+      setNotice(error instanceof Error ? error.message : "表格结构修改失败。");
+    }
+  }
+
+  async function resizeByPrompt() {
+    if (!canEdit || resizing) return;
+    const input = await askPrompt({
+      title: "调整表格大小",
+      message: "输入“列数,行数”（列 4–52，行 5–1000），当前为 " + cols + "," + rows + "。",
+      label: "列数,行数",
+      defaultValue: cols + "," + rows,
+      placeholder: "例如 12,30",
+      confirmLabel: "应用",
+    });
+    if (!input) return;
+    const parts = input.replace(/，/g, ",").split(/[,\s]+/).map((item) => Number(item.trim()));
+    const nextCols = parts[0], nextRows = parts[1];
+    if (!Number.isInteger(nextCols) || !Number.isInteger(nextRows) || nextCols < 4 || nextCols > 52 || nextRows < 5 || nextRows > 1000) {
+      setNotice("表格大小须为列 4–52、行 5–1000 的整数，例如 12,30。");
+      return;
+    }
+    await resize({ cols: nextCols, rows: nextRows });
+  }
+
+  const VIRTUAL_ROW_PX = 30;
+  const virtualizeRows = rows > 120 && merges.length === 0 && !freezeFirst && !(filterOpen && filterText.trim());
+  const visibleStart = virtualizeRows && vRange ? Math.min(Math.max(0, vRange.start), rows - 1) : 0;
+  const visibleEnd = virtualizeRows && vRange ? Math.min(Math.max(visibleStart, vRange.end), rows - 1) : rows - 1;
+  function handleGridScroll(event: React.UIEvent<HTMLDivElement>) {
+    if (!virtualizeRows) return;
+    const element = event.currentTarget;
+    const start = Math.max(0, Math.floor(element.scrollTop / VIRTUAL_ROW_PX) - 3);
+    const count = Math.ceil(element.clientHeight / VIRTUAL_ROW_PX) + 8;
+    const end = Math.min(rows - 1, start + count);
+    setVRange((previous) => (previous && previous.start === start && previous.end === end ? previous : { start, end }));
   }
 
   const savePivot = useCallback((config: PivotConfig) => {
@@ -1777,10 +1894,14 @@ function SheetEditor({ id }: { id: string }) {
       <span className="sheet-formula-note" title="支持 SUM/AVERAGE/IF/SUMIF/VLOOKUP/INDEX/MATCH 等常用函数、跨表引用如 =SUM(Sheet2!A1:A3)">支持 =SUM(A1:A3)、=IF(A1&gt;0,1,0)、=SUM(Sheet2!A1:A3) 等公式</span>
     </div>
     <div className="sheet-toolbar" role="toolbar" aria-label="表格工具栏">
-      <button type="button" className="sheet-tool" onClick={() => void resize({ rows: rows + 1 })} disabled={readOnly || resizing || rows >= 200} title={rows >= 200 ? "最多 200 行" : "在末尾加一行"}><Rows3 size={15} />加行</button>
+      <button type="button" className="sheet-tool" onClick={() => void resize({ rows: rows + 1 })} disabled={readOnly || resizing || rows >= 1000} title={rows >= 1000 ? "最多 1000 行" : "在末尾加一行"}><Rows3 size={15} />加行</button>
       <button type="button" className="sheet-tool" onClick={undoCell} disabled={readOnly || !canUndo} title="撤销单元格编辑（Ctrl+Z）"><Undo2 size={15} />撤销</button>
       <button type="button" className="sheet-tool" onClick={redoCell} disabled={readOnly || !canRedo} title="重做单元格编辑（Ctrl+Shift+Z）"><Redo2 size={15} />重做</button>
-      <button type="button" className="sheet-tool" onClick={() => void resize({ cols: cols + 1 })} disabled={readOnly || resizing || cols >= 26} title={cols >= 26 ? "最多 26 列" : "在右侧加一列"}><Columns3 size={15} />加列</button>
+      <button type="button" className="sheet-tool" onClick={() => void resize({ cols: cols + 1 })} disabled={readOnly || resizing || cols >= 52} title={cols >= 52 ? "最多 52 列" : "在右侧加一列"}><Columns3 size={15} />加列</button>
+      <button type="button" className="sheet-tool" onClick={() => void changeStructure("insertRow")} disabled={readOnly || rows >= 1000} title="在当前行上方插入一行（下方公式引用自动调整）">上方插行</button>
+      <button type="button" className="sheet-tool" onClick={() => void changeStructure("deleteRow")} disabled={readOnly || rows <= 5} title="删除当前行（下方单元格上移，公式引用自动调整）">删除行</button>
+      <button type="button" className="sheet-tool" onClick={() => void changeStructure("insertCol")} disabled={readOnly || cols >= 52} title="在当前列左侧插入一列（右侧公式引用自动调整）">左侧插列</button>
+      <button type="button" className="sheet-tool" onClick={() => void changeStructure("deleteCol")} disabled={readOnly || cols <= 4} title="删除当前列（右侧单元格左移，公式引用自动调整）">删除列</button>
       <span className="sheet-tool-sep" aria-hidden="true" />
       <button type="button" className="sheet-tool" onClick={() => importInput.current?.click()} disabled={readOnly || importing} title="导入 Excel 或 CSV（会覆盖当前内容）"><Upload size={15} />导入</button>
       <input ref={importInput} type="file" accept=".xlsx,.csv,text/csv" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importSpreadsheet(file); }} />
@@ -1788,7 +1909,7 @@ function SheetEditor({ id }: { id: string }) {
       <button type="button" className="sheet-tool" onClick={() => downloadSheetCsvPure(meta.name, cols, rows, cells, buildSheetLookup(cells, meta.pageName, meta.pages, pageCells))} disabled={importing} title="导出 CSV"><Download size={15} />导出 CSV</button>
       <button type="button" className="sheet-tool" onClick={() => window.print()} title="打印当前表格，或在打印窗口选择“另存为 PDF”"><Printer size={15} />打印</button>
       <button type="button" className="sheet-tool" onClick={() => void downloadServerPdf()} title={hasDesktopPdfExport()?"使用桌面版本机引擎生成当前工作表的 PDF":"服务端生成 PDF（当前工作表）"}><Download size={15} />导出 PDF</button>
-      <span className="sheet-size">{cols} 列 × {rows} 行</span>
+      <button type="button" className="sheet-size" onClick={() => void resizeByPrompt()} disabled={readOnly || resizing} title={readOnly ? "当前为只读模式" : "点击调整表格大小（列 4–52，行 5–1000）"}>{cols} 列 × {rows} 行</button>
       <span className="sheet-tool-sep" aria-hidden="true" />
       <div className="sheet-format-group" role="group" aria-label="单元格格式">
         <button type="button" className={"sheet-tool sheet-tool-icon" + (activeStyle?.bold ? " active" : "")} aria-label="加粗" aria-pressed={Boolean(activeStyle?.bold)} title="加粗" onClick={() => void applyStyle({ bold: !activeStyle?.bold })} disabled={readOnly}><Bold size={15} /></button>
@@ -1822,16 +1943,17 @@ function SheetEditor({ id }: { id: string }) {
       <span className="sheet-toolbar-spacer" />
     </div>
     <main className="sheet-main">
-      <div className="sheet-grid-wrap" ref={gridRef} tabIndex={0} role="region" aria-label={meta.name + " 表格滚动区域"}>
+      <div className="sheet-grid-wrap" ref={gridRef} tabIndex={0} role="region" aria-label={meta.name + " 表格滚动区域"} onScroll={handleGridScroll}>
         <table className={"sheet-grid" + (freezeFirst ? " freeze-first" : "")} role="grid" aria-label={meta.name + " 表格"} aria-readonly={readOnly}>
           <thead>
             <tr>
               <th className="sheet-corner" scope="col" aria-label="行号与列标" />
-              {Array.from({ length: cols }, (_, col) => <th key={col} scope="col" className={col >= bounds.minCol && col <= bounds.maxCol ? "active" : ""}>{columnLabel(col)}</th>)}
+              {Array.from({ length: cols }, (_, col) => <th key={col} scope="col" style={{ width: widthFor(col) + "px", minWidth: widthFor(col) + "px", maxWidth: widthFor(col) + "px" }} className={col >= bounds.minCol && col <= bounds.maxCol ? "active" : ""}>{columnLabel(col)}<span className="sheet-col-resize" role="separator" aria-label={"拖动调整 " + columnLabel(col) + " 列宽"} onPointerDown={(event) => startColResize(event, col)} onClick={(event) => event.stopPropagation()} /></th>)}
             </tr>
           </thead>
           <tbody>
-            {Array.from({ length: rows }, (_, row) => {
+            {virtualizeRows && visibleStart > 0 && <tr className="sheet-vspacer" aria-hidden="true"><td colSpan={cols + 1} style={{ height: visibleStart * VIRTUAL_ROW_PX }} /></tr>}
+            {Array.from({ length: visibleEnd - visibleStart + 1 }, (_, offset) => visibleStart + offset).map((row) => {
               const filterCell = cellName(bounds.minCol, row);
               const filterValue = ((shown[filterCell] || evaluated[filterCell] || cells[filterCell]?.value) ?? "").toLowerCase();
               if (filterOpen && filterText.trim() && !filterValue.includes(filterText.trim().toLowerCase())) return null;
@@ -1866,6 +1988,7 @@ function SheetEditor({ id }: { id: string }) {
                     isSelected={inSelection(col, row)}
                     isActive={selection.col === col && selection.row === row}
                     readOnly={readOnly}
+                    width={widthFor(col)}
                     peerActive={mark?.active ? { name: mark.name, color: mark.color } : undefined}
                     peerOutline={mark && !mark.active ? mark.color : undefined}
                     onSelect={handleSelectCell}
@@ -1879,6 +2002,7 @@ function SheetEditor({ id }: { id: string }) {
               })}
             </tr>;
             })}
+            {virtualizeRows && visibleEnd < rows - 1 && <tr className="sheet-vspacer" aria-hidden="true"><td colSpan={cols + 1} style={{ height: (rows - 1 - visibleEnd) * VIRTUAL_ROW_PX }} /></tr>}
           </tbody>
         </table>
       </div>

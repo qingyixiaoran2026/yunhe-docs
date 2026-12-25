@@ -642,7 +642,8 @@ body .sheet-readonly { background: var(--lark-fill) !important; color: var(--lar
 
 body .sheet-main { padding: 10px 16px 8px !important; }
 body .sheet-grid-wrap { border: 1px solid var(--lark-border-light) !important; border-radius: 6px !important; box-shadow: none !important; max-height: calc(100vh - 200px) !important; }
-body .sheet-grid th, body .sheet-grid td { border-right-color: var(--lark-divider) !important; border-bottom-color: var(--lark-divider) !important; height: 30px !important; }
+body .sheet-grid th, body .sheet-grid td { border-right-color: var(--lark-divider) !important; border-bottom-color: var(--lark-divider) !important; height: 30px; }
+body .sheet-grid thead th { height: 30px; }
 body .sheet-grid thead th { background: #f7f8fa !important; color: var(--lark-text-2) !important; font-size: 11.5px !important; font-weight: 500 !important; height: 30px !important; border-bottom-color: var(--lark-border-light) !important; }
 body .sheet-grid thead th.active { background: var(--lark-primary-bg) !important; color: var(--lark-primary) !important; }
 body .sheet-grid tbody th { background: #f7f8fa !important; color: var(--lark-text-3) !important; font-size: 11px !important; height: 30px !important; }
@@ -785,3 +786,13 @@ body .ai-settings-success { background: #f5f8ff !important; color: var(--lark-pr
 @media print {
   body .document-paper, body .share-public-paper { box-shadow: none !important; border: 0 !important; }
 }
+
+/* ===== 表格增强：列宽拖拽 / 虚拟滚动占位 / 可点击表格大小 ===== */
+body .sheet-grid thead th { position: sticky; }
+body .sheet-col-resize { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; touch-action: none; z-index: 6; }
+body .sheet-col-resize:hover { background: rgba(51, 112, 255, .35); }
+body .sheet-grid tr.sheet-vspacer td { padding: 0 !important; border: 0 !important; background: #fff !important; pointer-events: none; }
+body .sheet-grid tbody tr.sheet-vspacer:hover td { background: #fff !important; }
+body .sheet-size { background: transparent !important; border: 0 !important; cursor: pointer; font: inherit; }
+body .sheet-size:hover:not(:disabled) { color: var(--lark-primary) !important; }
+body .sheet-size:disabled { cursor: default; opacity: .7; }
