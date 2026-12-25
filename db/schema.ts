@@ -59,6 +59,9 @@ export const comments = sqliteTable("comments", {
   anchorText: text("anchor_text"),
   anchorStart: text("anchor_start"),
   anchorEnd: text("anchor_end"),
+  sheetPageId: text("sheet_page_id"),
+  anchorCell: text("anchor_cell"),
+  anchorEndCell: text("anchor_end_cell"),
   createdAt: text("created_at").notNull(),
 }, (t) => [index("comments_file_idx").on(t.fileId), index("comments_parent_idx").on(t.parentId)]);
 
@@ -217,6 +220,20 @@ export const sheetPresence = sqliteTable("sheet_presence", {
   cell: text("cell").notNull(),
   endCell: text("end_cell"),
 }, t => [primaryKey({ columns: [t.fileId, t.userId, t.clientId] }), index("sheet_presence_seen_idx").on(t.fileId, t.lastSeen)]);
+
+// 表格版本快照：保存整张表（所有工作表、单元格、合并区域与规则配置）的完整 JSON。
+export const sheetVersions = sqliteTable("sheet_versions", {
+  id: text("id").primaryKey(),
+  fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  summary: text("summary").notNull().default(""),
+  content: text("content").notNull(),
+  cells: integer("cells").notNull().default(0),
+  kind: text("kind", { enum: ["manual", "auto"] }).notNull().default("manual"),
+  label: text("label"),
+  createdBy: text("created_by").notNull(),
+  createdAt: text("created_at").notNull(),
+}, t => [index("sheet_versions_file_idx").on(t.fileId, t.createdAt)]);
 
 export const sheetMerges = sqliteTable("sheet_merges", {
   fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),

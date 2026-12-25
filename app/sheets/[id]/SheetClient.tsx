@@ -1,6 +1,6 @@
 "use client";
 import {lazy,memo,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {AlertCircle,AlignCenter,AlignLeft,AlignRight,ArrowDown,ArrowLeft,ArrowUp,Bold,CheckCheck,ClipboardPaste,Columns3,Copy,Download,Eye,FileSpreadsheet,Italic,LoaderCircle,PaintBucket,Palette,Pin,Printer,Redo2,RefreshCw,Rows3,Search,Sparkles,Table,Undo2,Upload,X} from "lucide-react";
+import {AlertCircle,AlignCenter,AlignLeft,AlignRight,ArrowDown,ArrowLeft,ArrowUp,Bold,CheckCheck,ClipboardPaste,Columns3,Copy,Download,Eye,FileSpreadsheet,History,Italic,LoaderCircle,MessageSquare,PaintBucket,Palette,Pin,Printer,Redo2,RefreshCw,Rows3,Search,Sparkles,Table,Undo2,Upload,X} from "lucide-react";
 import {cellName,columnLabel,displayValue,formatCellDisplay,referencedSheets,translateFormula,type CellNumberFormat,type FormulaCache,type FormulaLookup} from "../formula";
 import {conditionalMatches,type ConditionalRule,type ValidationRule} from "../sheet-rules";
 import {type SheetChart} from "../sheet-charts";
@@ -10,12 +10,15 @@ import {connectRealtime,type RealtimeConnection,type RealtimeMessage,type Realti
 import {downloadPdfJob} from "../../pdf-client";
 import {createDesktopPdfBlob,hasDesktopPdfExport} from "../../desktop-bridge";
 import ActionDialog, {type ActionDialogSpec} from "../../ActionDialog";
+import type {SheetComment} from "../SheetCommentsPanel";
 import "../sheet.css";
 
 const SheetRulesPanel = lazy(() => import("../SheetRulesPanel"));
 const SheetChartsPanel = lazy(() => import("../SheetChartsPanel"));
 const SheetPivotPanel = lazy(() => import("../SheetPivotPanel"));
 const SheetAiPanel = lazy(() => import("../SheetAiPanel"));
+const SheetCommentsPanel = lazy(() => import("../SheetCommentsPanel"));
+const SheetVersionsPanel = lazy(() => import("../SheetVersionsPanel"));
 
 type Role = "owner" | "editor" | "viewer";
 type SheetPage = { id: string; name: string; cols: number; rows: number };
@@ -169,6 +172,7 @@ type GridCellProps = {
   isActive: boolean;
   readOnly: boolean;
   width?: number;
+  hasComment?: boolean;
   peerActive?: { name: string; color: string };
   peerOutline?: string;
   onSelect: (col: number, row: number, shiftKey: boolean, target: HTMLDivElement) => void;
@@ -197,6 +201,7 @@ const GridCell = memo(function GridCell({
   isActive,
   readOnly,
   width,
+  hasComment,
   peerActive,
   peerOutline,
   onSelect,
@@ -259,6 +264,7 @@ const GridCell = memo(function GridCell({
           {peerActive && <span className="sheet-peer-tag" style={{ background: peerActive.color }} aria-label={peerActive.name + " 正在此处"}>{peerActive.name}</span>}
         </div>
       )}
+      {hasComment && <span className="sheet-comment-dot" aria-hidden="true" />}
     </td>
   );
 });
@@ -299,6 +305,10 @@ function SheetEditor({ id }: { id: string }) {
   const [charts, setCharts] = useState<SheetChart[]>([]);
   const [chartsMode, setChartsMode] = useState(false);
   const [aiMode, setAiMode] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [sheetComments, setSheetComments] = useState<SheetComment[]>([]);
+  const lastAutoVersionFpRef = useRef("");
   const [pivotMode, setPivotMode] = useState(false);
   const [pivotConfig, setPivotConfig] = useState<PivotConfig | null>(null);
   const pivotDirtyRef = useRef(false);
@@ -666,6 +676,36 @@ function SheetEditor({ id }: { id: string }) {
       window.removeEventListener("online", onResume);
     };
   }, [load, ready, realtimeStatus]);
+  const reloadSheetComments = useCallback(async () => {
+    try {
+      const response = await fetch("/api/files/" + id + "/comments", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({})) as { comments?: SheetComment[] };
+      if (aliveRef.current && Array.isArray(data.comments)) setSheetComments(data.comments);
+    } catch { /* 批注加载失败不影响编辑 */ }
+  }, [id]);
+  useEffect(() => {
+    if (!ready) return;
+    queueMicrotask(() => { void reloadSheetComments(); });
+    const timer = setInterval(() => { if (!document.hidden) void reloadSheetComments(); }, 15000);
+    return () => clearInterval(timer);
+  }, [ready, reloadSheetComments]);
+
+  // 编辑静默 30 秒后自动留档一次表格版本（服务端会对相同内容去重）
+  useEffect(() => {
+    if (!ready || !canEdit || !meta) return;
+    const entries = Object.values(cells);
+    const fingerprint = entries.map((item) => item.value).join("\u0001");
+    if (!fingerprint || fingerprint === lastAutoVersionFpRef.current) return;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch("/api/sheets/" + id + "/versions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "auto" }) });
+        if (response.ok) lastAutoVersionFpRef.current = fingerprint;
+      } catch { /* 下次编辑静默后会重试 */ }
+    }, 30000);
+    return () => clearTimeout(timer);
+  }, [cells, ready, canEdit, meta, id]);
+
 
   useEffect(() => {
     if (!notice) return;
@@ -785,6 +825,25 @@ function SheetEditor({ id }: { id: string }) {
     }
     return marks;
   }, [presence, activePageId, selfUserId]);
+  const commentCells = useMemo(() => {
+    const marks = new Set<string>();
+    for (const item of sheetComments) {
+      if (item.parentId || item.resolvedAt || item.sheetPageId !== activePageId || !item.anchorCell) continue;
+      const start = parseCellRef(item.anchorCell);
+      const end = item.anchorEndCell ? parseCellRef(item.anchorEndCell) : start;
+      if (!start) continue;
+      const minCol = Math.min(start.col, end?.col ?? start.col), maxCol = Math.max(start.col, end?.col ?? start.col);
+      const minRow = Math.min(start.row, end?.row ?? start.row), maxRow = Math.max(start.row, end?.row ?? start.row);
+      if ((maxCol - minCol + 1) * (maxRow - minRow + 1) > 400) { marks.add(item.anchorCell); continue; }
+      for (let row = minRow; row <= maxRow; row += 1) for (let col = minCol; col <= maxCol; col += 1) marks.add(columnLabel(col - 1) + row);
+    }
+    return marks;
+  }, [sheetComments, activePageId]);
+  const activeCommentCount = useMemo(
+    () => sheetComments.filter((item) => !item.parentId && !item.resolvedAt && item.sheetPageId === activePageId).length,
+    [sheetComments, activePageId],
+  );
+
   const activeStyle = cells[activeCell];
   const rawActiveValue = activeStyle?.value ?? "";
   const rangeLabel = rangeEnd
@@ -1820,6 +1879,24 @@ function SheetEditor({ id }: { id: string }) {
     setNotice(mode === "conditional" ? "条件格式已保存。" : "数据验证已保存。");
   }
 
+  function jumpToCommentAnchor(cell: string, endCell?: string | null) {
+    const start = parseCellRef(cell);
+    if (!start) return;
+    const end = endCell ? parseCellRef(endCell) : null;
+    setSelection({ col: Math.max(0, Math.min(cols - 1, start.col - 1)), row: Math.max(0, Math.min(rows - 1, start.row - 1)) });
+    setRangeEnd(end ? { col: Math.max(0, Math.min(cols - 1, end.col - 1)), row: Math.max(0, Math.min(rows - 1, end.row - 1)) } : null);
+  }
+
+  async function handleVersionRestored() {
+    setPageCells({});
+    pendingPagesRef.current.clear();
+    undoStack.current = [];
+    redoStack.current = [];
+    syncHistoryFlags();
+    setEditing(null);
+    await load(false, activePageRef.current);
+  }
+
   function buildFormulaContext() {
     const lines: string[] = [];
     lines.push("当前选区：" + (rangeEnd ? cellName(bounds.minCol, bounds.minRow) + ":" + cellName(bounds.maxCol, bounds.maxRow) : activeCell));
@@ -1927,6 +2004,8 @@ function SheetEditor({ id }: { id: string }) {
         <button type="button" className="sheet-tool" onClick={() => setChartsMode(true)} title="用选区创建图表">图表</button>
         <button type="button" className="sheet-tool" onClick={() => setPivotMode(true)} title="按选区生成透视汇总">数据透视</button>
         <button type="button" className="sheet-tool" onClick={() => setAiMode(true)} disabled={readOnly} title="AI 生成公式（会把当前选区作为上下文）"><Sparkles size={15} />AI 公式</button>
+        <button type="button" className="sheet-tool" onClick={() => setCommentsOpen(true)} title="为当前选区添加或查看单元格批注"><MessageSquare size={15} />批注{activeCommentCount > 0 ? "（" + activeCommentCount + "）" : ""}</button>
+        <button type="button" className="sheet-tool" onClick={() => setVersionsOpen(true)} title="查看表格历史版本并恢复"><History size={15} />历史版本</button>
         <button type="button" className="sheet-tool" title="合并或取消合并选区" onClick={() => void toggleMerge()} disabled={readOnly}>{mergedAtSelection ? "取消合并" : "合并单元格"}</button>
       </div>
       <span className="sheet-tool-sep" aria-hidden="true" />
@@ -1989,6 +2068,7 @@ function SheetEditor({ id }: { id: string }) {
                     isActive={selection.col === col && selection.row === row}
                     readOnly={readOnly}
                     width={widthFor(col)}
+                    hasComment={commentCells.has(cell)}
                     peerActive={mark?.active ? { name: mark.name, color: mark.color } : undefined}
                     peerOutline={mark && !mark.active ? mark.color : undefined}
                     onSelect={handleSelectCell}
@@ -2040,6 +2120,22 @@ function SheetEditor({ id }: { id: string }) {
       {chartsMode && <SheetChartsPanel range={cellName(bounds.minCol, bounds.minRow) + (bounds.minCol === bounds.maxCol && bounds.minRow === bounds.maxRow ? "" : ":" + cellName(bounds.maxCol, bounds.maxRow))} charts={charts} values={evaluated} canEdit={canEdit} onClose={() => setChartsMode(false)} onSave={saveCharts} />}
       {rulesMode && <SheetRulesPanel mode={rulesMode} range={cellName(bounds.minCol, bounds.minRow) + (bounds.minCol === bounds.maxCol && bounds.minRow === bounds.maxRow ? "" : ":" + cellName(bounds.maxCol, bounds.maxRow))} conditional={conditionalRules} validations={validationRules} canEdit={canEdit} onClose={() => setRulesMode(null)} onSave={saveRules} />}
       {aiMode && <SheetAiPanel id={id} context={buildFormulaContext()} canEdit={canEdit} onClose={() => setAiMode(false)} onNotice={setNotice} onInsert={(formula) => { const target = cellName(bounds.minCol, bounds.minRow); void writeBatch([{ cell: target, value: formula }]).then(() => setNotice("AI 公式已写入 " + target + "。")).catch(() => undefined); }} />}
+      {commentsOpen && activePageId && <SheetCommentsPanel
+        id={id}
+        pageId={activePageId}
+        pageName={meta.pages.find((page) => page.id === activePageId)?.name || meta.pageName}
+        anchorLabel={rangeLabel}
+        anchorCell={cellName(bounds.minCol, bounds.minRow)}
+        anchorEndCell={bounds.minCol === bounds.maxCol && bounds.minRow === bounds.maxRow ? null : cellName(bounds.maxCol, bounds.maxRow)}
+        canEdit={canEdit}
+        currentUserId={selfUserId}
+        comments={sheetComments}
+        onReload={reloadSheetComments}
+        onJump={jumpToCommentAnchor}
+        onClose={() => setCommentsOpen(false)}
+        onNotice={setNotice}
+      />}
+      {versionsOpen && <SheetVersionsPanel id={id} canEdit={canEdit} onClose={() => setVersionsOpen(false)} onRestored={handleVersionRestored} onNotice={setNotice} />}
     </Suspense>
     <ActionDialog spec={dialogSpec} onDone={() => setDialogSpec(null)} />
     {notice && <div className="sheet-notice" role="status"><AlertCircle size={16} /><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice("")}><X size={14} /></button></div>}
