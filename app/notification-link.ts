@@ -1,4 +1,5 @@
-export function notificationTargetHref(item: { fileId: string; fileMime?: string | null }): string {
+export function notificationTargetHref(item: { fileId: string; fileMime?: string | null; kind?: string | null; link?: string | null }): string {
+  if (item.kind === "share" && typeof item.link === "string" && item.link.startsWith("/share/")) return item.link;
   if (item.fileMime === "application/vnd.yunhe.sheet") {
     return "/sheets/" + encodeURIComponent(item.fileId);
   }

@@ -8,6 +8,7 @@ import "./share.css";
 type Member = { userId: string; name: string; email: string; role: string; granted: boolean; effectiveRole: string };
 type Permissions = { file: { id: string; name: string }; currentUserId: string; role: string; canManage: boolean; members: Member[] };
 type ShareLink = { id: string; expiresAt: string | null; createdAt: string; creatorName: string; hasPassword?: boolean; role?: string; inviteEmail?: string | null; watermark?: string | null; allowCopy?: boolean };
+type SharedAccess = { userId: string; name: string; email: string; role: string; expiresAt: string | null; createdAt: string; linkId: string };
 
 const ROLE_LABEL: Record<string, string> = { owner: "管理员", editor: "编辑者", viewer: "查看者" };
 
@@ -32,6 +33,10 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
   const [allowCopyOn, setAllowCopyOn] = useState(true);
   const [creating, setCreating] = useState(false);
   const [createdUrl, setCreatedUrl] = useState("");
+  const [sharedAccess, setSharedAccess] = useState<SharedAccess[]>([]);
+  const [accessLoading, setAccessLoading] = useState(true);
+  const [accessError, setAccessError] = useState("");
+  const [busyAccess, setBusyAccess] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -68,6 +73,27 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
     return () => {
       active = false;
     };
+  }, [id]);
+
+  const reloadSharedAccess = async () => {
+    try {
+      const result = await apiRequest<{ access: SharedAccess[] }>(`/api/files/${id}/shared-access`);
+      setSharedAccess(result.access);
+      setAccessError("");
+    } catch (cause) {
+      setAccessError(cause instanceof Error ? cause.message : "外部访问列表加载失败");
+    } finally {
+      setAccessLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ access: SharedAccess[] }>(`/api/files/${id}/shared-access`)
+      .then((result) => { if (active) { setSharedAccess(result.access); setAccessError(""); } })
+      .catch((cause) => { if (active) setAccessError(cause instanceof Error ? cause.message : "外部访问列表加载失败"); })
+      .finally(() => { if (active) setAccessLoading(false); });
+    return () => { active = false; };
   }, [id]);
 
   useDialogTrap(panel, onClose);
@@ -130,11 +156,26 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
   async function revokeShareLink(linkId: string) {
     if (!data || data.role === "viewer") return;
     try {
-      await apiRequest(`/api/files/${id}/share-links/${linkId}`, { method: "DELETE" });
+      const result = await apiRequest<{ ok: boolean; revoked?: number }>(`/api/files/${id}/share-links/${linkId}`, { method: "DELETE" });
       setShareLinks((current) => current.filter((item) => item.id !== linkId));
-      onNotice("公开链接已撤销。");
+      await reloadSharedAccess();
+      onNotice(result.revoked ? "分享链接已撤销，同时回收了 " + result.revoked + " 位外部成员的访问权。" : "分享链接已撤销。");
     } catch (cause) {
       onNotice(cause instanceof Error ? cause.message : "撤销失败");
+    }
+  }
+
+  async function revokeSharedAccess(userId: string, name: string) {
+    if (!data || data.role === "viewer" || busyAccess) return;
+    setBusyAccess(userId);
+    try {
+      await apiRequest(`/api/files/${id}/shared-access/${userId}`, { method: "DELETE" });
+      setSharedAccess((current) => current.filter((item) => item.userId !== userId));
+      onNotice("已撤销 " + name + " 的文档访问权，并断开其在线的实时连接。");
+    } catch (cause) {
+      onNotice(cause instanceof Error ? cause.message : "撤销访问失败");
+    } finally {
+      setBusyAccess("");
     }
   }
 
@@ -365,6 +406,27 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
             <p className="share-public-empty">还没有公开链接。</p>
           )}
           <p className="share-public-warning">未限定邮箱的只读链接不需要登录即可查看；可编辑链接与限定邮箱链接需要对方登录云合账号，且仅作用于这篇文档。请只发给可信的人，随时可以撤销。</p>
+        </section>
+        <section className="share-members" aria-label="外部成员访问">
+          <header>
+            <h3>外部成员访问</h3>
+            <small>通过分享链接兑换的站外账号；撤销后立即断开其在线连接</small>
+          </header>
+          {accessLoading ? (
+            <div className="share-members-empty"><LoaderCircle size={16} className="spin" /><span>正在读取外部访问…</span></div>
+          ) : accessError ? (
+            <div className="share-members-empty error" role="alert">{accessError}</div>
+          ) : sharedAccess.length ? sharedAccess.map((item) => (
+            <div key={item.userId} className="share-member">
+              <span className="share-member-avatar">{item.name.slice(0, 1)}</span>
+              <span className="share-member-name">
+                {item.name}
+                <small>{item.email}{item.expiresAt ? " · " + new Date(item.expiresAt).toLocaleDateString("zh-CN") + " 过期" : " · 永久有效"}</small>
+              </span>
+              <span className={"share-member-role " + item.role}>{item.role === "editor" ? "可编辑" : "只读"}</span>
+              {canWrite && <button type="button" className="share-member-toggle" disabled={busyAccess === item.userId} onClick={() => void revokeSharedAccess(item.userId, item.name)}>{busyAccess === item.userId ? <LoaderCircle size={13} className="spin" /> : <Trash2 size={13} />}撤销访问</button>}
+            </div>
+          )) : <p className="share-public-empty">还没有外部成员通过分享链接获得访问。</p>}
         </section>
         <small>空间成员权限保持不变；站外用户通过分享链接只能访问被分享的这一篇文档。本地地址仅能在这台电脑上打开。</small>
         <a href="/">前往首页管理团队</a>

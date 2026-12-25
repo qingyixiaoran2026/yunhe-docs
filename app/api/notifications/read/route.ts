@@ -21,7 +21,7 @@ export async function POST(request: Request) {
       await ctx.db.batch(statements);
     }
     const unread = await ctx.db
-      .prepare("SELECT count(*) AS total FROM notifications n JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id WHERE n.user_id = ? AND n.read_at IS NULL")
+      .prepare("SELECT count(*) AS total FROM notifications n LEFT JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id WHERE n.user_id = ? AND n.read_at IS NULL AND (m.user_id IS NOT NULL OR n.kind = 'share')")
       .bind(ctx.user.id)
       .first<{ total: number }>();
     return json({ ok: true, unreadCount: Number(unread?.total || 0) });

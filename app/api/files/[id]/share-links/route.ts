@@ -58,8 +58,19 @@ export async function POST(request: Request, route: RouteParams) {
     const tokenHash = await hashShareToken(token);
     const createdAt = new Date().toISOString();
     const expiresAt = expiresDays ? new Date(Date.now() + expiresDays * 86400_000).toISOString() : null;
-    await ctx.db.prepare("INSERT INTO share_links (token_hash, file_id, workspace_id, role, invite_email, watermark, allow_copy, created_by, expires_at, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(tokenHash, id, ctx.workspace.id, role, inviteEmail, watermark, allowCopy ? 1 : 0, ctx.user.id, expiresAt, passwordHash, createdAt).run();
+    const statements: D1PreparedStatement[] = [
+      ctx.db.prepare("INSERT INTO share_links (token_hash, file_id, workspace_id, role, invite_email, watermark, allow_copy, created_by, expires_at, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(tokenHash, id, ctx.workspace.id, role, inviteEmail, watermark, allowCopy ? 1 : 0, ctx.user.id, expiresAt, passwordHash, createdAt),
+    ];
+    // 指定邮箱且该邮箱已注册云合账号时，给对方发一条站内通知（带分享链接，点击即可打开并兑换访问权）
+    if (inviteEmail) {
+      const invitee = await ctx.db.prepare("SELECT id FROM users WHERE lower(email) = ? LIMIT 1").bind(inviteEmail).first<{ id: string }>();
+      if (invitee && invitee.id !== ctx.user.id) {
+        statements.push(ctx.db.prepare("INSERT INTO notifications (id, user_id, workspace_id, file_id, comment_id, actor_id, kind, preview, link, created_at) VALUES (?, ?, ?, ?, '', ?, 'share', ?, ?, ?)")
+          .bind(crypto.randomUUID(), invitee.id, ctx.workspace.id, id, ctx.user.id, file.name.slice(0, 80), "/share/" + token, createdAt));
+      }
+    }
+    await ctx.db.batch(statements);
     return json({
       link: {
         id: tokenHash,

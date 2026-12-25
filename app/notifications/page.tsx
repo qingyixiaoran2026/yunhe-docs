@@ -6,13 +6,14 @@ import "../notification.css";
 
 type Notice = {
   id: string;
-  kind: "mention" | "reply";
+  kind: "mention" | "reply" | "share";
   fileId: string;
   fileName: string | null;
   fileMime?: string | null;
   commentId: string;
   actorName: string;
   preview: string;
+  link?: string | null;
   readAt: string | null;
   createdAt: string;
 };
@@ -132,9 +133,9 @@ export default function NotificationsPage() {
                 <div>
                   <p>
                     <strong>{item.actorName}</strong>
-                    {item.kind === "mention" ? " 在《" : " 回复了你在《"}
+                    {item.kind === "share" ? " 向你分享了《" : item.kind === "mention" ? " 在《" : " 回复了你在《"}
                     <b>{item.fileName || "文档"}</b>
-                    {item.kind === "mention" ? "》中提到了你" : "》里的评论"}
+                    {item.kind === "share" ? "》，点击打开查看" : item.kind === "mention" ? "》中提到了你" : "》里的评论"}
                   </p>
                   <small>{item.preview}</small>
                   <time>

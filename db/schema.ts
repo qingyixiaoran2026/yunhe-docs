@@ -125,6 +125,7 @@ export const notifications = sqliteTable("notifications", {
   actorId: text("actor_id").notNull(),
   kind: text("kind").notNull(),
   preview: text("preview").notNull(),
+  link: text("link"),
   readAt: text("read_at"),
   createdAt: text("created_at").notNull(),
 }, (t) => [
