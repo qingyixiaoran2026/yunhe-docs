@@ -40,6 +40,7 @@ export const MIGRATION_PROBES = {
   "0027_ai_settings.sql": { kind: "table", name: "ai_settings" },
   "0028_sheet_comments_and_versions.sql": { kind: "table", name: "sheet_versions" },
   "0029_share_notifications_link.sql": { kind: "column", table: "notifications", column: "link" },
+  "0030_ai_enhancements.sql": { kind: "table", name: "ai_usage" },
 };
 
 export const ENSURE_MIGRATIONS_TABLE_SQL =

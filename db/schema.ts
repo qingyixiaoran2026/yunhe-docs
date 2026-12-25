@@ -33,6 +33,7 @@ export const files = sqliteTable("files", {
   objectKey: text("object_key"),
   ownerId: text("owner_id").notNull().references(() => users.id),
   trashed: integer("trashed", { mode: "boolean" }).notNull().default(false),
+  aiDisabled: integer("ai_disabled").notNull().default(0),
   trashGroup: text("trash_group"),
   version: integer("version").notNull().default(1),
   createdAt: text("created_at").notNull(),
@@ -265,6 +266,27 @@ export const aiSettings = sqliteTable("ai_settings", {
   apiKey: text("api_key").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+// 应用级键值配置（如自动生成的 AI 密钥加密口令）与 AI 调用用量记录。
+export const appSettings = sqliteTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const aiUsage = sqliteTable("ai_usage", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull(),
+  userId: text("user_id").notNull(),
+  fileId: text("file_id"),
+  task: text("task").notNull(),
+  model: text("model").notNull(),
+  chars: integer("chars").notNull().default(0),
+  ok: integer("ok").notNull().default(1),
+  errorCode: text("error_code"),
+  durationMs: integer("duration_ms").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+}, t => [index("ai_usage_workspace_idx").on(t.workspaceId, t.createdAt)]);
 
 export const pdfJobs = sqliteTable("pdf_jobs", {
   id: text("id").primaryKey(),

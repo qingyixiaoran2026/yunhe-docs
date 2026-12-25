@@ -1,5 +1,5 @@
 import { api, body, context, HttpError, json, mutation, owner } from "@/app/server/store";
-import { normalizeAiBaseUrl, validAiKey, validAiModel } from "@/app/server/ai";
+import { encryptAiKey, isEncryptedAiKey, normalizeAiBaseUrl, validAiKey, validAiModel } from "@/app/server/ai";
 
 export const dynamic = "force-dynamic";
 
@@ -35,18 +35,19 @@ export async function PUT(request: Request) {
     const baseUrl = normalizeAiBaseUrl(input.baseUrl);
     const model = validAiModel(input.model);
     const existing = await ctx.db.prepare("SELECT api_key AS apiKey FROM ai_settings WHERE workspace_id = ?").bind(ctx.workspace.id).first<{ apiKey: string }>();
-    let apiKey: string;
+    // API Key 落库前统一用 AES-GCM 加密（兼容旧版明文记录，保存时顺手升级）。
+    let storedKey: string;
     if (input.apiKey === undefined || input.apiKey === null || input.apiKey === "") {
       if (!existing) throw new HttpError(400, "首次配置需要填写 AI API Key。");
-      apiKey = existing.apiKey;
+      storedKey = isEncryptedAiKey(existing.apiKey) ? existing.apiKey : await encryptAiKey(ctx.db, existing.apiKey);
     } else {
-      apiKey = validAiKey(input.apiKey);
+      storedKey = await encryptAiKey(ctx.db, validAiKey(input.apiKey));
     }
     const now = new Date().toISOString();
     await ctx.db
       .prepare("INSERT INTO ai_settings (workspace_id, base_url, model, api_key, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET base_url = excluded.base_url, model = excluded.model, api_key = excluded.api_key, updated_at = excluded.updated_at")
-      .bind(ctx.workspace.id, baseUrl, model, apiKey, now)
+      .bind(ctx.workspace.id, baseUrl, model, storedKey, now)
       .run();
-    return json({ configured: true, baseUrl, model, updatedAt: now });
+    return json({ configured: true, baseUrl, model, updatedAt: now, keyEncrypted: true });
   });
 }

@@ -49,7 +49,7 @@ jobs:
               --local --config dist/server/wrangler.json --persist-to .wrangler/ci-state \
               --command "DELETE FROM rate_limits;" >/dev/null 2>&1 || true
           }
-          for name in auth-api api-smoke document-collaboration file-permissions-api share-password-api search-templates-api sheets-extended-api sheet-collab-api sheet-structure-api sheet-comments-versions-api comment-anchors-api share-permissions-api share-notify-access-api ai-api; do
+          for name in auth-api api-smoke document-collaboration file-permissions-api share-password-api search-templates-api sheets-extended-api sheet-collab-api sheet-structure-api sheet-comments-versions-api comment-anchors-api share-permissions-api share-notify-access-api ai-api ai-enhanced-api; do
             clear_rate_limits
             node tests/$name.mjs http://127.0.0.1:8787
           done

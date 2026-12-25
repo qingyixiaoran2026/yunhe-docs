@@ -1,11 +1,32 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";
-import { LoaderCircle, Sparkles, X } from "lucide-react";
+import { LoaderCircle, Power, Sparkles, X } from "lucide-react";
 import { apiRequest } from "./document-sync";
 import "./ai-panel.css";
 
 type AiTask = "polish" | "translate" | "summarize";
+
+async function streamAssist(payload: Record<string, unknown>, onChunk: (chunk: string) => void): Promise<void> {
+  const response = await fetch("/api/ai/assist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  if (!response.ok || !response.body) {
+    let message = "AI 请求失败";
+    try { const data = (await response.json()) as { error?: string }; if (data.error) message = data.error; } catch { /* ignore */ }
+    throw new Error(message);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const piece = decoder.decode(value, { stream: true });
+    if (piece) { received += piece.length; onChunk(piece); }
+  }
+  const tail = decoder.decode();
+  if (tail) { received += tail.length; onChunk(tail); }
+  if (!received) throw new Error("AI 没有返回内容，请重试。");
+}
 
 export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { editor: Editor | null; id: string; canEdit: boolean; onClose: () => void; onNotice: (message: string) => void }) {
   const [task, setTask] = useState<AiTask>("polish");
@@ -14,6 +35,29 @@ export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { ed
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
+  const [aiDisabled, setAiDisabled] = useState(false);
+  const [toggling, setToggling] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ disabled: boolean }>(`/api/files/${id}/ai`)
+      .then((result) => { if (active) setAiDisabled(Boolean(result.disabled)); })
+      .catch(() => { /* 读取开关失败不阻塞面板使用 */ });
+    return () => { active = false; };
+  }, [id]);
+
+  async function toggleDocumentAi() {
+    if (toggling || !canEdit) return;
+    setToggling(true); setError("");
+    try {
+      const next = await apiRequest<{ disabled: boolean }>(`/api/files/${id}/ai`, { method: "PUT", body: JSON.stringify({ disabled: !aiDisabled }) });
+      setAiDisabled(Boolean(next.disabled));
+      if (next.disabled) setResult("");
+      onNotice(next.disabled ? "已关闭此文档的 AI 助手。" : "已重新开启此文档的 AI 助手。");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "切换失败");
+    } finally { setToggling(false); }
+  }
 
   function collectInput(): { text: string; range: { from: number; to: number } | null } | null {
     if (!editor) return null;
@@ -32,16 +76,15 @@ export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { ed
   }
 
   async function run() {
-    if (loading) return;
+    if (loading || aiDisabled) return;
     const input = collectInput();
     if (!input) return;
     setLoading(true); setError(""); setResult("");
     try {
-      const data = await apiRequest<{ result: string }>("/api/ai/assist", {
-        method: "POST",
-        body: JSON.stringify({ fileId: id, task, text: input.text, targetLang: task === "translate" ? targetLang : undefined }),
-      });
-      setResult(data.result);
+      await streamAssist(
+        { fileId: id, task, text: input.text, targetLang: task === "translate" ? targetLang : undefined, stream: true },
+        (chunk) => setResult((previous) => previous + chunk),
+      );
       setRange(input.range);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "AI 请求失败");
@@ -78,8 +121,12 @@ export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { ed
     <section className="ai-panel" role="dialog" aria-modal="true" aria-label="AI 助手">
       <header>
         <h2><Sparkles size={17} />AI 助手</h2>
-        <button type="button" aria-label="关闭 AI 助手" onClick={onClose}><X size={18} /></button>
+        <div className="ai-panel-head-actions">
+          {canEdit && <button type="button" className={aiDisabled ? "ai-panel-toggle off" : "ai-panel-toggle"} disabled={toggling} onClick={() => void toggleDocumentAi()} title={aiDisabled ? "重新开启此文档的 AI 助手" : "关闭此文档的 AI 助手"}><Power size={13} />{toggling ? "处理中…" : aiDisabled ? "开启此文档 AI" : "关闭此文档 AI"}</button>}
+          <button type="button" aria-label="关闭 AI 助手" onClick={onClose}><X size={18} /></button>
+        </div>
       </header>
+      {aiDisabled && <p className="ai-panel-disabled" role="status">此文档已关闭 AI 助手，开启后才能生成。</p>}
       <div className="ai-panel-tasks" role="tablist" aria-label="AI 任务">
         {([["polish", "润色选中文字"], ["translate", "翻译选中文字"], ["summarize", "总结全文"]] as const).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={task === value} className={task === value ? "active" : ""} onClick={() => { setTask(value); setResult(""); setError(""); }}>{label}</button>
@@ -91,9 +138,9 @@ export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { ed
           <option value="zh">简体中文</option>
         </select>
       </label>}
-      <p className="ai-panel-hint">{task === "summarize" ? "将总结整篇文档的要点（文档不超过 6000 字）。" : "先在正文中选中一段文字，再点击“生成”；结果可以替换选区、插入光标处或复制。"}</p>
+      <p className="ai-panel-hint">{task === "summarize" ? "将总结整篇文档的要点（文档不超过 6000 字）。" : "先在正文中选中一段文字，再点击“生成”；结果会逐字流式显示，可以替换选区、插入光标处或复制。"}</p>
       <div className="ai-panel-actions">
-        <button type="button" className="ai-run" disabled={loading || !canEdit} onClick={() => void run()}>
+        <button type="button" className="ai-run" disabled={loading || !canEdit || aiDisabled} onClick={() => void run()}>
           {loading ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />}{loading ? "生成中…" : "生成"}
         </button>
         <a className="ai-panel-settings" href="/settings/ai" target="_blank" rel="noreferrer">配置 AI 服务</a>
@@ -102,11 +149,11 @@ export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { ed
       {result && <>
         <div className="ai-panel-result">
           <textarea aria-label="AI 生成结果" value={result} onChange={(event) => setResult(event.target.value)} maxLength={12000} />
-          <small>使用前可以在这里继续修改结果。</small>
+          <small>{loading ? "正在接收 AI 输出…" : "使用前可以在这里继续修改结果。"}</small>
         </div>
         <div className="ai-panel-actions">
-          {range && canEdit && <button type="button" className="ai-apply" onClick={replaceSelection}>替换选中文字</button>}
-          {canEdit && <button type="button" onClick={insertAtCursor}>插入到光标处</button>}
+          {range && canEdit && <button type="button" className="ai-apply" disabled={loading} onClick={replaceSelection}>替换选中文字</button>}
+          {canEdit && <button type="button" disabled={loading} onClick={insertAtCursor}>插入到光标处</button>}
           <button type="button" onClick={() => void copyResult()}>复制结果</button>
         </div>
       </>}

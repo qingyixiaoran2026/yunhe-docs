@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { HttpError } from "./store";
 
 export const DEFAULT_AI_BASE_URL = "https://api.openai.com/v1";
@@ -105,4 +106,200 @@ export async function callAi(
   } finally {
     clearTimeout(timer);
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// API Key 加密存储（AES-GCM；口令优先取 Workers 环境变量 AI_KEY_SECRET，
+// 未配置时在 app_settings 表自动生成并持久化一个每安装唯一的随机口令）
+// ---------------------------------------------------------------------------
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
+  return btoa(binary);
+}
+
+function fromBase64(text: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(text);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+async function deriveAiCipherKey(secret: string): Promise<CryptoKey> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export function isEncryptedAiKey(stored: string): boolean {
+  return stored.startsWith("enc:v1:");
+}
+
+export async function encryptWithSecret(secret: string, plain: string): Promise<string> {
+  const key = await deriveAiCipherKey(secret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plain));
+  return "enc:v1:" + toBase64(iv) + ":" + toBase64(new Uint8Array(cipher));
+}
+
+export async function decryptWithSecret(secret: string, stored: string): Promise<string> {
+  if (!isEncryptedAiKey(stored)) return stored;
+  const parts = stored.split(":");
+  if (parts.length !== 4 || parts[0] !== "enc" || parts[1] !== "v1") throw new HttpError(500, "AI API Key 数据格式无效，请重新保存 AI 设置。");
+  try {
+    const key = await deriveAiCipherKey(secret);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(parts[2]) }, key, fromBase64(parts[3]));
+    return new TextDecoder().decode(plain);
+  } catch {
+    throw new HttpError(500, "AI API Key 解密失败，请空间管理员重新保存 AI 设置。");
+  }
+}
+
+export async function resolveAiSecret(db: D1Database): Promise<string> {
+  const fromEnv = (env as unknown as { AI_KEY_SECRET?: string }).AI_KEY_SECRET;
+  if (typeof fromEnv === "string" && fromEnv.trim()) return fromEnv.trim();
+  const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'ai_key_secret' LIMIT 1").first<{ value: string }>();
+  if (row?.value) return row.value;
+  const generated = toBase64(crypto.getRandomValues(new Uint8Array(32)));
+  await db.prepare("INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('ai_key_secret', ?, ?)").bind(generated, new Date().toISOString()).run();
+  const stored = await db.prepare("SELECT value FROM app_settings WHERE key = 'ai_key_secret' LIMIT 1").first<{ value: string }>();
+  return stored?.value || generated;
+}
+
+export async function encryptAiKey(db: D1Database, plain: string): Promise<string> {
+  return encryptWithSecret(await resolveAiSecret(db), plain);
+}
+
+export async function decryptAiKey(db: D1Database, stored: string): Promise<string> {
+  if (!isEncryptedAiKey(stored)) return stored;
+  return decryptWithSecret(await resolveAiSecret(db), stored);
+}
+
+// ---------------------------------------------------------------------------
+// 流式输出：OpenAI 兼容接口 stream=true 的 SSE 响应逐段转成纯文本流
+// ---------------------------------------------------------------------------
+
+function parseSseChunk(chunk: string): string | "done" | null {
+  for (const line of chunk.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) continue;
+    const payload = trimmed.slice(5).trim();
+    if (!payload) continue;
+    if (payload === "[DONE]") return "done";
+    try {
+      const parsed = JSON.parse(payload) as { choices?: { delta?: { content?: unknown }; message?: { content?: unknown } }[] };
+      const piece = parsed.choices?.[0]?.delta?.content ?? parsed.choices?.[0]?.message?.content;
+      if (typeof piece === "string" && piece) return piece;
+    } catch {
+      // 忽略无法解析的单个事件
+    }
+  }
+  return null;
+}
+
+export async function openAiStream(
+  settings: AiSettingsRow,
+  task: AiTask,
+  text: string,
+  options: { targetLang?: "zh" | "en"; context?: string } = {},
+  onFinish?: (ok: boolean, errorCode?: string) => Promise<void> | void,
+): Promise<ReadableStream<Uint8Array>> {
+  const prompt = aiPrompt(task, text, options);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60_000);
+  let response: Response;
+  try {
+    response = await fetch(settings.baseUrl + "/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + settings.apiKey },
+      body: JSON.stringify({
+        model: settings.model,
+        temperature: 0.3,
+        max_tokens: 1200,
+        stream: true,
+        messages: [
+          { role: "system", content: prompt.system },
+          { role: "user", content: prompt.user },
+        ],
+      }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    clearTimeout(timer);
+    if (error instanceof Error && error.name === "AbortError") throw new HttpError(504, "AI 服务响应超时，请稍后重试。");
+    throw new HttpError(502, "无法连接 AI 服务，请检查空间 AI 设置或网络。");
+  }
+  if (!response.ok || !response.body) {
+    clearTimeout(timer);
+    const detail = await response.text().catch(() => "");
+    console.error("AI upstream stream error", response.status, detail.slice(0, 200));
+    throw new HttpError(502, "AI 服务返回错误（HTTP " + response.status + "），请检查空间 AI 设置。");
+  }
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("text/event-stream")) {
+    // 个别兼容服务忽略 stream 参数，直接返回完整 JSON
+    const data = (await response.json().catch(() => null)) as ChatCompletionResponse | null;
+    clearTimeout(timer);
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) {
+      throw new HttpError(502, "AI 服务未返回有效内容。");
+    }
+    const bytes = new TextEncoder().encode(content.trim());
+    return new ReadableStream<Uint8Array>({
+      start(streamController) {
+        streamController.enqueue(bytes);
+        streamController.close();
+        void onFinish?.(true);
+      },
+    });
+  }
+  const reader = response.body.getReader();
+  let reported = false;
+  const report = async (ok: boolean, errorCode?: string) => {
+    if (reported) return;
+    reported = true;
+    clearTimeout(timer);
+    await onFinish?.(ok, errorCode);
+  };
+  return new ReadableStream<Uint8Array>({
+    async start(streamController) {
+      const decoder = new TextDecoder();
+      const encoder = new TextEncoder();
+      let buffer = "";
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let index: number;
+          while ((index = buffer.indexOf("\n\n")) >= 0) {
+            const chunk = buffer.slice(0, index);
+            buffer = buffer.slice(index + 2);
+            const piece = parseSseChunk(chunk);
+            if (piece === "done") {
+              await reader.cancel().catch(() => undefined);
+              streamController.close();
+              await report(true);
+              return;
+            }
+            if (piece) streamController.enqueue(encoder.encode(piece));
+          }
+        }
+        const tail = parseSseChunk(buffer.trim());
+        if (tail && tail !== "done") streamController.enqueue(encoder.encode(tail));
+        streamController.close();
+        await report(true);
+      } catch (error) {
+        const aborted = error instanceof Error && error.name === "AbortError";
+        try { streamController.error(aborted ? new Error("AI 流式响应超时") : error); } catch { /* ignore */ }
+        await report(false, aborted ? "timeout" : "stream");
+      }
+    },
+    cancel() {
+      clearTimeout(timer);
+      void reader.cancel().catch(() => undefined);
+    },
+  });
 }
