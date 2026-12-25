@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./lark-theme.css";
 
 export const metadata: Metadata = {
   title: "云合文档 · 团队协作空间",
@@ -25,7 +26,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#215c49",
+  themeColor: "#f5f6f7",
 };
 
 export default function RootLayout({

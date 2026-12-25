@@ -1,81 +1,81 @@
 /* ===== 云合在线表格 ===== */
-.sheet-app{display:flex;flex-direction:column;min-height:100vh;background:#f3f6f2;color:#2c3a33;font-size:13px}
+.sheet-app{display:flex;flex-direction:column;min-height:100vh;background:#f3f6f2;color:#2f3237;font-size:13px}
 .sheet-app .spin{animation:sheet-spin 1s linear infinite}
 @keyframes sheet-spin{to{transform:rotate(360deg)}}
 
 /* 打开 / 错误状态 */
 .sheet-opening{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#f3f6f2;padding:32px;text-align:center}
-.sheet-opening-icon{display:grid;place-items:center;width:66px;height:66px;border-radius:19px;background:#e5f3ea;color:#2e8560;margin-bottom:6px;box-shadow:0 8px 24px #2e856014}
-.sheet-opening h1{margin:0;font-size:22px;font-weight:600;color:#264a39;letter-spacing:.5px}
-.sheet-opening p{margin:0;max-width:420px;font-size:12px;line-height:1.8;color:#7d9387}
-.sheet-opening a{font-size:12px;color:#5f8371;text-decoration:none}
-.sheet-opening-primary{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;margin-top:12px;border-radius:8px;background:#238361;color:#fff!important;font-weight:600}
-.sheet-opening-primary:hover{background:#1c6e51}
-.sheet-opening-secondary{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;margin-top:10px;border:1px solid #dbe6de;border-radius:8px;background:#fff;color:#547565;font-size:12px}
-.sheet-opening-secondary:hover{border-color:#b9d3c4;background:#f6faf7;color:#2f7255}
-.sheet-opening-back{margin-top:14px;color:#9aaba1!important}
-.sheet-opening svg.spin{color:#3f8a68;margin-top:8px}
+.sheet-opening-icon{display:grid;place-items:center;width:66px;height:66px;border-radius:19px;background:#e9edf4;color:#3370ff;margin-bottom:6px;box-shadow:0 8px 24px #1f232914}
+.sheet-opening h1{margin:0;font-size:22px;font-weight:600;color:#245bdb;letter-spacing:.5px}
+.sheet-opening p{margin:0;max-width:420px;font-size:12px;line-height:1.8;color:#7e8592}
+.sheet-opening a{font-size:12px;color:#686e7a;text-decoration:none}
+.sheet-opening-primary{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;margin-top:12px;border-radius:8px;background:#3370ff;color:#fff!important;font-weight:600}
+.sheet-opening-primary:hover{background:#245bdb}
+.sheet-opening-secondary{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;margin-top:10px;border:1px solid #dbe0eb;border-radius:8px;background:#fff;color:#3370ff;font-size:12px}
+.sheet-opening-secondary:hover{border-color:#bdc6da;background:#f6faf7;color:#3370ff}
+.sheet-opening-back{margin-top:14px;color:#9ba0aa!important}
+.sheet-opening svg.spin{color:#3370ff;margin-top:8px}
 
 /* 顶栏 */
 .sheet-header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:11px;height:62px;padding:0 20px;background:#fff;border-bottom:1px solid #e7ece6}
-.sheet-back{display:grid;place-items:center;width:33px;height:33px;border-radius:7px;color:#8d9c91;flex:none}
-.sheet-back:hover{background:#f0f5f0;color:#2f7255}
-.sheet-logo{display:grid;place-items:center;width:35px;height:35px;border-radius:9px;background:#e7f3ec;color:#2f8561;flex:none}
+.sheet-back{display:grid;place-items:center;width:33px;height:33px;border-radius:7px;color:#8c929d;flex:none}
+.sheet-back:hover{background:#f0f5f0;color:#3370ff}
+.sheet-logo{display:grid;place-items:center;width:35px;height:35px;border-radius:9px;background:#ebeef4;color:#3370ff;flex:none}
 .sheet-title-area{display:flex;align-items:center;gap:12px;flex:1;min-width:0}
-.sheet-title{min-width:0;width:min(440px,46vw);height:36px;padding:0 8px;border:1px solid transparent;border-radius:7px;background:transparent;font-size:16px;font-weight:600;letter-spacing:.2px;color:#2e493b;text-overflow:ellipsis}
+.sheet-title{min-width:0;width:min(440px,46vw);height:36px;padding:0 8px;border:1px solid transparent;border-radius:7px;background:transparent;font-size:16px;font-weight:600;letter-spacing:.2px;color:#245bdb;text-overflow:ellipsis}
 .sheet-title:hover:not(:disabled){background:#f7faf7;border-color:#edf1ec}
-.sheet-title:focus{background:#fff;border-color:#bcd9c8!important;box-shadow:0 0 0 3px #e8f4ed!important}
-.sheet-title:disabled{color:#45594c;cursor:default}
-.sheet-save{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 9px;border:1px solid #dcebe1;border-radius:99px;background:#f4faf6;color:#4e8a6b;font-size:10.5px;white-space:nowrap;flex:none}
+.sheet-title:focus{background:#fff;border-color:#c2cbdd!important;box-shadow:0 0 0 3px #eceff5!important}
+.sheet-title:disabled{color:#494d55;cursor:default}
+.sheet-save{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 9px;border:1px solid #dfe3ed;border-radius:99px;background:#f4faf6;color:#2869f6;font-size:10.5px;white-space:nowrap;flex:none}
 .sheet-save.saving{border-color:#ece3cd;background:#fbf7ec;color:#a2874c}
 .sheet-save.failed{border-color:#f0dcd5;background:#fdf5f2;color:#a66a5a}
 .sheet-save.readonly{border-color:#e2e7ec;background:#f5f7f9;color:#7c8a95}
-.sheet-role{flex:none;height:26px;padding:0 10px;border-radius:99px;background:#f2f6f2;color:#6c8376;font-size:10.5px;display:inline-flex;align-items:center}
+.sheet-role{flex:none;height:26px;padding:0 10px;border-radius:99px;background:#f2f6f2;color:#6e7481;font-size:10.5px;display:inline-flex;align-items:center}
 .sheet-role.viewer{background:#f4f6f8;color:#7e8c96}
 
 /* 工具栏 */
 .sheet-toolbar{position:sticky;top:62px;z-index:19;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 20px;background:#fbfdf9;border-bottom:1px solid #e7ece6}
-.sheet-tool{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid #dfe8de;border-radius:7px;background:#fff;color:#56705f;font-size:11.5px}
-.sheet-tool:hover:not(:disabled){border-color:#bdd8c5;background:#f4faf6;color:#2f7255}
+.sheet-tool{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid #dee3ed;border-radius:7px;background:#fff;color:#5b606b;font-size:11.5px}
+.sheet-tool:hover:not(:disabled){border-color:#c2cbdd;background:#f4faf6;color:#3370ff}
 .sheet-tool:disabled{opacity:.5;cursor:not-allowed}
-.sheet-size{padding:0 6px;font-size:11px;color:#8a9a8e;white-space:nowrap}
+.sheet-size{padding:0 6px;font-size:11px;color:#898f9b;white-space:nowrap}
 .sheet-readonly{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:99px;background:#f3f6f8;color:#71818c;font-size:10.5px;white-space:nowrap}
 .sheet-toolbar-spacer{flex:1}
-.sheet-formula-hint{font-size:10px;color:#a1afa4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.sheet-formula-hint{font-size:10px;color:#a1a6af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 
 /* 网格 */
 .sheet-main{flex:1;display:flex;justify-content:center;padding:16px 20px 10px;min-height:0}
-.sheet-grid-wrap{width:100%;max-width:1240px;overflow:auto;border:1px solid #e1e8e0;border-radius:10px;background:#fff;box-shadow:0 2px 10px #2d4a3510;max-height:calc(100vh - 190px)}
+.sheet-grid-wrap{width:100%;max-width:1240px;overflow:auto;border:1px solid #e2e3e6;border-radius:10px;background:#fff;box-shadow:0 2px 10px #1f232910;max-height:calc(100vh - 190px)}
 .sheet-grid{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content;min-width:100%}
 .sheet-grid th,.sheet-grid td{height:33px;padding:0;border-right:1px solid #edf1eb;border-bottom:1px solid #edf1eb;font-weight:400;vertical-align:middle}
-.sheet-grid thead th{position:sticky;top:0;z-index:3;width:96px;min-width:96px;max-width:96px;background:#f4f7f1;color:#83927f;font-size:10.5px;text-align:center;letter-spacing:.5px}
-.sheet-grid thead th.active{background:#e5f2e9;color:#2f7a58;font-weight:600}
-.sheet-grid tbody th{position:sticky;left:0;z-index:2;width:46px;min-width:46px;max-width:46px;background:#f7f9f4;color:#97a493;font-size:10.5px;text-align:center}
-.sheet-grid tbody th.active{background:#e8f3ec;color:#2f7a58;font-weight:600}
-.sheet-grid .sheet-corner{position:sticky;left:0;top:0;z-index:5;width:46px;min-width:46px;max-width:46px;background:#eef3ea;border-right:1px solid #e2e9df}
+.sheet-grid thead th{position:sticky;top:0;z-index:3;width:96px;min-width:96px;max-width:96px;background:#f4f7f1;color:#7f8592;font-size:10.5px;text-align:center;letter-spacing:.5px}
+.sheet-grid thead th.active{background:#e9ecf3;color:#3370ff;font-weight:600}
+.sheet-grid tbody th{position:sticky;left:0;z-index:2;width:46px;min-width:46px;max-width:46px;background:#f7f9f4;color:#9499a3;font-size:10.5px;text-align:center}
+.sheet-grid tbody th.active{background:#eceef4;color:#3370ff;font-weight:600}
+.sheet-grid .sheet-corner{position:sticky;left:0;top:0;z-index:5;width:46px;min-width:46px;max-width:46px;background:#eef3ea;border-right:1px solid #e0e4ed}
 .sheet-grid tbody tr:hover td{background:#fbfdfb}
 .sheet-grid td{width:96px;min-width:96px;max-width:96px;position:relative;background:#fff}
-.sheet-grid td.selected{background:#f2fbf5}
-.sheet-grid td.has-formula .sheet-cell span{color:#1e7a52;font-weight:500}
-.sheet-grid td.selected:after{content:"";position:absolute;inset:0;border:2px solid #2b8a62;border-radius:2px;pointer-events:none;z-index:1}
-.sheet-cell{display:flex;align-items:center;width:100%;height:100%;padding:0 7px;color:#3a463e;font-size:12px;line-height:1;overflow:hidden;white-space:pre;text-overflow:ellipsis;cursor:cell;outline:none;user-select:none}
+.sheet-grid td.selected{background:#f0f3fa}
+.sheet-grid td.has-formula .sheet-cell span{color:#245bdb;font-weight:500}
+.sheet-grid td.selected:after{content:"";position:absolute;inset:0;border:2px solid #3370ff;border-radius:2px;pointer-events:none;z-index:1}
+.sheet-cell{display:flex;align-items:center;width:100%;height:100%;padding:0 7px;color:#3b3e45;font-size:12px;line-height:1;overflow:hidden;white-space:pre;text-overflow:ellipsis;cursor:cell;outline:none;user-select:none}
 .sheet-cell>span{overflow:hidden;text-overflow:ellipsis;white-space:pre}
-.sheet-cell:focus-visible{outline:none;background:#f2fbf5;box-shadow:inset 0 0 0 2px #70b696}
-.sheet-input{width:100%;height:100%;border:0!important;border-radius:0;padding:0 6px;background:#fff;color:#2c3a33;font-size:12px;line-height:1;box-shadow:inset 0 0 0 2px #2b8a62!important;outline:none!important}
+.sheet-cell:focus-visible{outline:none;background:#f0f3fa;box-shadow:inset 0 0 0 2px #2869f6}
+.sheet-input{width:100%;height:100%;border:0!important;border-radius:0;padding:0 6px;background:#fff;color:#2f3237;font-size:12px;line-height:1;box-shadow:inset 0 0 0 2px #3370ff!important;outline:none!important}
 .sheet-grid td:has(.sheet-input){z-index:4}
 
 /* 远程协作者光标 */
 .sheet-grid td.peer-active{z-index:2}
-.sheet-peer-tag{position:absolute;left:0;bottom:100%;max-width:88px;padding:1px 6px;border-radius:4px 4px 4px 0;color:#fff!important;font-size:9px;line-height:1.5;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:3;box-shadow:0 2px 6px #1b2a221f}
+.sheet-peer-tag{position:absolute;left:0;bottom:100%;max-width:88px;padding:1px 6px;border-radius:4px 4px 4px 0;color:#fff!important;font-size:9px;line-height:1.5;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:3;box-shadow:0 2px 6px #1f23291f}
 .sheet-presence{display:inline-flex;align-items:center;margin-left:2px;flex:none}
-.sheet-presence-avatar{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:-6px;border-radius:50%;border:2px solid #fff;color:#fff;font-size:10.5px;font-weight:600;box-shadow:0 0 0 1px #e1ebe4}
+.sheet-presence-avatar{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:-6px;border-radius:50%;border:2px solid #fff;color:#fff;font-size:10.5px;font-weight:600;box-shadow:0 0 0 1px #e2e6ef}
 .sheet-presence-avatar:first-child{margin-left:0}
-.sheet-realtime{color:#9aa99e}
-.sheet-realtime.online{color:#4e8a6b}
+.sheet-realtime{color:#9a9fa9}
+.sheet-realtime.online{color:#2869f6}
 
 /* 状态栏 */
-.sheet-statusbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:7px 22px 9px;color:#91a196;font-size:10px;border-top:1px solid #e8ede6;background:#fbfdf9}
-.sheet-active-cell{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:20px;padding:0 7px;border:1px solid #dfe8dd;border-radius:5px;background:#fff;color:#3f7a5c;font-weight:600;font-size:10.5px}
+.sheet-statusbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:7px 22px 9px;color:#9196a1;font-size:10px;border-top:1px solid #e8ede6;background:#fbfdf9}
+.sheet-active-cell{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:20px;padding:0 7px;border:1px solid #dee2ec;border-radius:5px;background:#fff;color:#3370ff;font-weight:600;font-size:10.5px}
 .sheet-status-spacer{flex:1}
 
 /* 提示 */
@@ -115,35 +115,35 @@
 
 
 /* ===== 单元格格式与合并 ===== */
-.sheet-tool-sep{width:1px;height:20px;background:#e2ebe2;margin:0 2px}
+.sheet-tool-sep{width:1px;height:20px;background:#e3e7ef;margin:0 2px}
 .sheet-format-group{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .sheet-tool-icon{width:32px;padding:0;justify-content:center}
-.sheet-tool.active{background:#deeee5;border-color:#bfdccb;color:#237751}
-.sheet-color{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 6px;border:1px solid #dfe8de;border-radius:7px;background:#fff;color:#56705f;cursor:pointer}
+.sheet-tool.active{background:#e2e6ef;border-color:#c6cedf;color:#3370ff}
+.sheet-color{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 6px;border:1px solid #dee3ed;border-radius:7px;background:#fff;color:#5b606b;cursor:pointer}
 .sheet-color input[type="color"]{width:18px;height:18px;padding:0;border:0;background:transparent;cursor:pointer}
 .sheet-color:has(input:disabled){opacity:.5;cursor:not-allowed}
 .sheet-grid td.merged{background:#fff}
 
 /* 冻结首行与撤销/排序 */
 .sheet-grid.freeze-first tbody tr:first-child td{position:sticky;top:33px;z-index:2;background:#fff}
-.sheet-tool.active{background:#deeee5;border-color:#bfdccb;color:#237751}
+.sheet-tool.active{background:#e2e6ef;border-color:#c6cedf;color:#3370ff}
 
-.sheet-format-select{height:30px;border:1px solid #dfe8de;border-radius:7px;background:#fff;color:#56705f;font-size:11.5px;padding:0 4px}
-.sheet-filter-input{height:30px;width:130px;border:1px solid #bdd8c5;border-radius:7px;padding:0 9px;font-size:11.5px;background:#fff;color:#3f5548}
+.sheet-format-select{height:30px;border:1px solid #dee3ed;border-radius:7px;background:#fff;color:#5b606b;font-size:11.5px;padding:0 4px}
+.sheet-filter-input{height:30px;width:130px;border:1px solid #c2cbdd;border-radius:7px;padding:0 9px;font-size:11.5px;background:#fff;color:#444850}
 
 
 /* ===== 公式栏、选区统计、查找与打印 ===== */
 .sheet-formula-bar{display:flex;align-items:center;gap:8px;height:38px;padding:0 20px;background:#fff;border-bottom:1px solid #e7ece6;flex:none}
-.sheet-name-box{display:inline-flex;align-items:center;justify-content:center;min-width:72px;height:26px;padding:0 8px;border:1px solid #dfe8de;border-radius:6px;background:#f7faf7;color:#3f7a5c;font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}
-.sheet-name-box:hover{background:#edf6f0;border-color:#bdd8c5}
-.sheet-fx{color:#7e9c8b;font-size:13px;font-style:italic;font-family:Georgia,serif;flex:none}
-.sheet-formula-input{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid transparent;border-radius:5px;background:#fbfdfb;color:#33453a;font-size:12px;font-family:inherit}
-.sheet-formula-input:hover:not(:disabled){border-color:#d7e5da;background:#fff}
-.sheet-formula-input:focus{background:#fff;border-color:#bcd9c8!important;box-shadow:0 0 0 3px #e8f4ed!important;outline:none}
-.sheet-formula-input:disabled{color:#9aa9a0;background:#f7f9f7}
-.sheet-formula-note{font-size:10px;color:#a2b0a5;white-space:nowrap;flex:none}
-.sheet-selection-stats{color:#4e8a6b;font-weight:600;white-space:nowrap}
-.sheet-find-input{height:30px;width:170px;border:1px solid #bdd8c5;border-radius:7px;padding:0 9px;font-size:11.5px;background:#fff;color:#3f5548}
+.sheet-name-box{display:inline-flex;align-items:center;justify-content:center;min-width:72px;height:26px;padding:0 8px;border:1px solid #dee3ed;border-radius:6px;background:#f7faf7;color:#3370ff;font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}
+.sheet-name-box:hover{background:#f1f3f7;border-color:#c2cbdd}
+.sheet-fx{color:#848a96;font-size:13px;font-style:italic;font-family:Georgia,serif;flex:none}
+.sheet-formula-input{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid transparent;border-radius:5px;background:#fbfdfb;color:#373a41;font-size:12px;font-family:inherit}
+.sheet-formula-input:hover:not(:disabled){border-color:#dbe0eb;background:#fff}
+.sheet-formula-input:focus{background:#fff;border-color:#c2cbdd!important;box-shadow:0 0 0 3px #eceff5!important;outline:none}
+.sheet-formula-input:disabled{color:#9a9fa9;background:#f7f9f7}
+.sheet-formula-note{font-size:10px;color:#a2a7b0;white-space:nowrap;flex:none}
+.sheet-selection-stats{color:#2869f6;font-weight:600;white-space:nowrap}
+.sheet-find-input{height:30px;width:170px;border:1px solid #c2cbdd;border-radius:7px;padding:0 9px;font-size:11.5px;background:#fff;color:#444850}
 .sheet-toolbar{top:62px}
 .sheet-grid-wrap{max-height:calc(100vh - 228px)}
 
@@ -165,7 +165,7 @@
   .sheet-app{background:#fff;min-height:auto;display:block}
   .sheet-main{display:block;padding:0;overflow:visible}
   .sheet-grid-wrap{max-height:none!important;overflow:visible!important;border:0;border-radius:0;box-shadow:none;max-width:100%}
-  .sheet-grid{width:100%;min-width:0;table-layout:fixed;border:1px solid #d8e3dc}
+  .sheet-grid{width:100%;min-width:0;table-layout:fixed;border:1px solid #dbe0eb}
   .sheet-grid thead th,.sheet-grid td{width:auto;min-width:0;max-width:none}
   .sheet-grid thead th{position:static}
   .sheet-grid tbody th,.sheet-grid .sheet-corner{position:static}
@@ -178,15 +178,15 @@
 /* ===== 多工作表 tabs ===== */
 .sheet-tabs{display:flex;align-items:center;gap:4px;padding:5px 20px 0;background:#f7faf7;border-top:1px solid #e7ece6;overflow-x:auto;flex:none;scrollbar-width:thin}
 .sheet-tablist{display:flex;align-items:center;gap:4px;flex:none}
-.sheet-tab{flex:none;height:30px;max-width:180px;padding:0 13px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;background:transparent;color:#7a8a7f;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sheet-tab:hover{background:#edf5ef;color:#37795c}
-.sheet-tab.active{background:#fff;border-color:#dfe8df;color:#2f7a58;font-weight:600;box-shadow:0 -1px 0 #deeee5 inset}
-.sheet-tab-add{flex:none;width:30px;height:30px;border-radius:7px 7px 0 0;color:#5d8d72;font-size:17px;line-height:1}
-.sheet-tab-add:hover{background:#e7f2eb;color:#2b7656}
+.sheet-tab{flex:none;height:30px;max-width:180px;padding:0 13px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;background:transparent;color:#787f8c;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-tab:hover{background:#f0f2f7;color:#3370ff}
+.sheet-tab.active{background:#fff;border-color:#dfe3ed;color:#3370ff;font-weight:600;box-shadow:0 -1px 0 #e2e6ef inset}
+.sheet-tab-add{flex:none;width:30px;height:30px;border-radius:7px 7px 0 0;color:#2869f6;font-size:17px;line-height:1}
+.sheet-tab-add:hover{background:#ebedf4;color:#3370ff}
 .sheet-tab-add:disabled{opacity:.45}
 .sheet-tab-actions{display:flex;align-items:center;gap:2px;margin-left:auto;padding-left:8px;flex:none}
-.sheet-tab-actions button{height:26px;padding:0 7px;border-radius:5px;color:#8b9a8f;font-size:10.5px}
-.sheet-tab-actions button:hover{background:#e8f1eb;color:#2f7255}
+.sheet-tab-actions button{height:26px;padding:0 7px;border-radius:5px;color:#8a909b;font-size:10.5px}
+.sheet-tab-actions button:hover{background:#ebedf4;color:#3370ff}
 @media(max-width:560px){
   .sheet-tabs{padding:4px 10px 0;gap:2px}
   .sheet-tab{height:28px;max-width:120px;padding:0 9px;font-size:10.5px}

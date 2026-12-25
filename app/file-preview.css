@@ -1,35 +1,35 @@
 /* ===== 文件在线预览（home-polish） ===== */
-.file-preview-layer{position:fixed;inset:0;z-index:250;display:flex;align-items:center;justify-content:center;padding:28px;background:rgba(23,38,29,.58);backdrop-filter:blur(4px);animation:filePreviewFade .16s ease-out}
-.file-preview-dialog{display:flex;flex-direction:column;width:min(1040px,100%);max-height:calc(100vh - 56px);overflow:hidden;background:#fff;border:1px solid #e2e9dc;border-radius:14px;box-shadow:0 28px 90px rgba(16,32,20,.3);animation:filePreviewRise .18s ease-out}
+.file-preview-layer{position:fixed;inset:0;z-index:250;display:flex;align-items:center;justify-content:center;padding:28px;background:rgba(36,91,219,.58);backdrop-filter:blur(4px);animation:filePreviewFade .16s ease-out}
+.file-preview-dialog{display:flex;flex-direction:column;width:min(1040px,100%);max-height:calc(100vh - 56px);overflow:hidden;background:#fff;border:1px solid #dee2ec;border-radius:14px;box-shadow:0 28px 90px rgba(31,35,41,.3);animation:filePreviewRise .18s ease-out}
 .file-preview-head{display:flex;align-items:center;gap:12px;flex:none;min-width:0;padding:14px 16px;border-bottom:1px solid #edf1e9;background:#fff}
-.file-preview-type{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:9px;background:#f1f4ee;color:#7a8a7c}
+.file-preview-type{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:9px;background:#f1f4ee;color:#787f8c}
 .file-preview-type.image{background:#edf3ff;color:#4b7bd6}
-.file-preview-type.text{background:#edf5ef;color:#3c8763}
+.file-preview-type.text{background:#f0f2f7;color:#3370ff}
 .file-preview-type.pdf{background:#fff3e9;color:#c1814f}
-.file-preview-type.unsupported{background:#f2f4f1;color:#8b958d}
+.file-preview-type.unsupported{background:#f2f4f1;color:#878d99}
 .file-preview-title{flex:1;min-width:0}
-.file-preview-title h2{margin:0;overflow:hidden;font-size:15px;font-weight:600;line-height:1.45;color:#2f3d35;white-space:nowrap;text-overflow:ellipsis}
-.file-preview-title p{margin:4px 0 0;overflow:hidden;font-size:11px;line-height:1.5;color:#8d988f;white-space:nowrap;text-overflow:ellipsis}
+.file-preview-title h2{margin:0;overflow:hidden;font-size:15px;font-weight:600;line-height:1.45;color:#32353a;white-space:nowrap;text-overflow:ellipsis}
+.file-preview-title p{margin:4px 0 0;overflow:hidden;font-size:11px;line-height:1.5;color:#8a909b;white-space:nowrap;text-overflow:ellipsis}
 .file-preview-actions{display:flex;align-items:center;gap:8px;flex:none}
 .file-preview-download{height:34px;padding:0 12px;font-size:11px}
-.file-preview-close{flex:none;width:36px;height:36px;border-radius:8px;color:#6f7b72}
-.file-preview-close:hover{background:#f2f5f0;color:#3e5146}
-.file-preview-close:focus-visible,.file-preview-download:focus-visible{outline:2px solid #238361;outline-offset:2px}
+.file-preview-close{flex:none;width:36px;height:36px;border-radius:8px;color:#6c727e}
+.file-preview-close:hover{background:#f2f5f0;color:#42464d}
+.file-preview-close:focus-visible,.file-preview-download:focus-visible{outline:2px solid #3370ff;outline-offset:2px}
 .file-preview-body{flex:1;min-height:0;display:flex;flex-direction:column;align-items:stretch;overflow:auto;background:#f6f8f4;padding:20px}
 .file-preview-body.mode-image{align-items:center;justify-content:center;background:#f1f5ee}
 .file-preview-body.mode-pdf{padding:0;overflow:hidden;background:#e7eae6}
 .file-preview-body.mode-text{padding:0;overflow:hidden;background:#fbfcf9}
 .file-preview-body.mode-unsupported{align-items:center;justify-content:center;background:#f7f9f5}
-.file-preview-image{display:block;max-width:100%;max-height:calc(100vh - 210px);object-fit:contain;border-radius:8px;background:#fff;box-shadow:0 10px 38px rgba(30,50,35,.14)}
+.file-preview-image{display:block;max-width:100%;max-height:calc(100vh - 210px);object-fit:contain;border-radius:8px;background:#fff;box-shadow:0 10px 38px rgba(31,35,41,.14)}
 .file-preview-frame{display:block;width:100%;height:calc(100vh - 210px);min-height:360px;border:0;background:#fff}
-.file-preview-text{flex:1;min-height:240px;max-height:calc(100vh - 235px);margin:0;padding:18px 20px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono","Courier New",monospace;font-size:12px;line-height:1.75;color:#33413a;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+.file-preview-text{flex:1;min-height:240px;max-height:calc(100vh - 235px);margin:0;padding:18px 20px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono","Courier New",monospace;font-size:12px;line-height:1.75;color:#35383f;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
 .file-preview-note{flex:none;margin:0;padding:8px 18px;border-top:1px solid #f0e6d2;background:#fff9ee;font-size:11px;line-height:1.6;color:#977f5a}
-.file-preview-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;margin:auto;padding:44px 24px;text-align:center;font-size:12px;line-height:1.75;color:#7e8b82}
-.file-preview-state strong{font-size:15px;font-weight:600;color:#405248}
+.file-preview-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;margin:auto;padding:44px 24px;text-align:center;font-size:12px;line-height:1.75;color:#7b818e}
+.file-preview-state strong{font-size:15px;font-weight:600;color:#43474f}
 .file-preview-state > span{max-width:520px}
-.file-preview-state > svg{color:#9aa79d}
+.file-preview-state > svg{color:#999ea8}
 .file-preview-error > svg{color:#c1816c}
-.file-preview-unsupported-icon{display:grid;place-items:center;width:64px;height:64px;margin-bottom:4px;border-radius:16px;background:#edf4e8;color:#7f9c72}
+.file-preview-unsupported-icon{display:grid;place-items:center;width:64px;height:64px;margin-bottom:4px;border-radius:16px;background:#eceff5;color:#2869f6}
 .file-preview-state-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin-top:12px}
 @keyframes filePreviewFade{from{opacity:0}to{opacity:1}}
 @keyframes filePreviewRise{from{opacity:0;transform:translateY(8px) scale(.995)}to{opacity:1;transform:none}}
