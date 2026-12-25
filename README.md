@@ -18,7 +18,7 @@ npm run desktop:build    # 构建当前系统的安装包
 
 ## 手机端（iOS / Android）
 
-手机端使用 Capacitor 9 原生工程封装同一套云合文档 Web 应用，自带离线可用的服务器选择首页，可连接官方在线版、自部署 Cloudflare Worker，或通过桌面版「文件 → 开启手机访问（局域网）」连接同一 Wi-Fi 下的电脑。网页端同时提供 PWA manifest 与手机主屏幕图标，可在手机浏览器中「添加到主屏幕」。
+手机端使用 Capacitor 9 原生工程封装同一套云合文档 Web 应用，自带离线可用的服务器选择首页，可连接官方在线版、自部署 Cloudflare Worker，或通过桌面版「文件 → 开启手机访问（局域网）」连接同一 Wi-Fi 下的电脑。网页端同时提供 PWA manifest 与手机主屏幕图标，可在手机浏览器中「添加到主屏幕」。PWA 应用壳 Service Worker（`public/sw.js`，生产环境由 `PwaRegister` 以根作用域注册）会在安装时预缓存首页壳及其 `_next/static` 资源与关键图标，导航请求采用网络优先并在离线时回退到同 URL 缓存或首页壳，带哈希的静态资源缓存优先、离线可直接复用，`/api/`、`/sw.js` 与 `/share/` 分享页不做离线缓存；完全无缓存时显示内置离线提示页，断网期间页面顶部显示离线状态条。
 
 ```sh
 npm ci
@@ -111,6 +111,7 @@ node tests/share-permissions-api.mjs http://127.0.0.1:8787
 node tests/share-notify-access-api.mjs http://127.0.0.1:8787
 node tests/ai-api.mjs http://127.0.0.1:8787
 node tests/ai-enhanced-api.mjs http://127.0.0.1:8787
+node tests/pwa-shell-api.mjs http://127.0.0.1:8787
 ```
 
 CI 流水线（`.github/workflows/ci.yml`）会在每次推送与 PR 时自动执行 `tsc`、`eslint`、`npm audit --omit=dev --audit-level=high`、`npm test`、生产构建以及本地 D1 迁移 + 本地 Worker 核心 API 集成测试。

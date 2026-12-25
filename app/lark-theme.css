@@ -796,3 +796,4 @@ body .sheet-grid tbody tr.sheet-vspacer:hover td { background: #fff !important; 
 body .sheet-size { background: transparent !important; border: 0 !important; cursor: pointer; font: inherit; }
 body .sheet-size:hover:not(:disabled) { color: var(--lark-primary) !important; }
 body .sheet-size:disabled { cursor: default; opacity: .7; }
+.pwa-offline-banner{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:300;background:#fff7e6;color:#8a5a00;border:1px solid #ffd591;border-radius:999px;padding:6px 16px;font-size:12px;line-height:1.5;box-shadow:0 6px 18px #1f23291a;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif}
