@@ -1,23 +1,23 @@
 /* 数据透视 */
-.sheet-pivot-backdrop{position:fixed;inset:0;z-index:74;display:grid;place-items:center;padding:20px;background:#1e3b2c47}
-.sheet-pivot-panel{width:620px;max-width:100%;max-height:92vh;background:#fff;border-radius:13px;box-shadow:0 24px 80px #173b2b38;padding:20px;color:#34483b;overflow:auto}
+.sheet-pivot-backdrop{position:fixed;inset:0;z-index:74;display:grid;place-items:center;padding:20px;background:#1f232947}
+.sheet-pivot-panel{width:620px;max-width:100%;max-height:92vh;background:#fff;border-radius:13px;box-shadow:0 24px 80px #1f232938;padding:20px;color:#245bdb;overflow:auto}
 .sheet-pivot-panel header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding-bottom:12px;border-bottom:1px solid #edf2ee}
-.sheet-pivot-panel h2{margin:0;font-size:17px;color:#284c3a}.sheet-pivot-panel header p{margin:6px 0 0;color:#84958a;font-size:11.5px;line-height:1.7}
-.sheet-pivot-panel header button{display:grid;place-items:center;width:30px;height:30px;border-radius:6px;color:#93a399}
-.sheet-pivot-panel header button:hover{background:#f0f5f1;color:#386e53}
+.sheet-pivot-panel h2{margin:0;font-size:17px;color:#245bdb}.sheet-pivot-panel header p{margin:6px 0 0;color:#838996;font-size:11.5px;line-height:1.7}
+.sheet-pivot-panel header button{display:grid;place-items:center;width:30px;height:30px;border-radius:6px;color:#9398a3}
+.sheet-pivot-panel header button:hover{background:#f0f5f1;color:#3370ff}
 .sheet-pivot-controls{display:flex;gap:8px;flex-wrap:wrap;padding:12px 0}
 .sheet-pivot-controls label{display:flex;flex-direction:column;gap:4px;flex:1;min-width:125px}
-.sheet-pivot-controls span{font-size:10.5px;color:#7b8e81}
-.sheet-pivot-controls select{height:31px;border:1px solid #dbe7df;border-radius:6px;padding:0 8px;font-size:11.5px;color:#3f5547;background:#fff}
-.sheet-pivot-table-wrap{max-height:380px;overflow:auto;border:1px solid #e6efe8;border-radius:8px}
+.sheet-pivot-controls span{font-size:10.5px;color:#7b818e}
+.sheet-pivot-controls select{height:31px;border:1px solid #dce1eb;border-radius:6px;padding:0 8px;font-size:11.5px;color:#444850;background:#fff}
+.sheet-pivot-table-wrap{max-height:380px;overflow:auto;border:1px solid #e8ebf2;border-radius:8px}
 .sheet-pivot-table{border-collapse:collapse;width:100%;font-size:12px}
 .sheet-pivot-table th,.sheet-pivot-table td{padding:9px 11px;border-bottom:1px solid #edf3ee;text-align:left}
-.sheet-pivot-table th{position:sticky;top:0;background:#f3f9f5;color:#3f7258;font-weight:600;font-size:11px}
-.sheet-pivot-table td:last-child{text-align:right;font-variant-numeric:tabular-nums;color:#3f5547}
+.sheet-pivot-table th{position:sticky;top:0;background:#f3f9f5;color:#3370ff;font-weight:600;font-size:11px}
+.sheet-pivot-table td:last-child{text-align:right;font-variant-numeric:tabular-nums;color:#444850}
 .sheet-pivot-table tr:hover td{background:#fbfdfb}
-.sheet-pivot-empty{padding:28px 8px;text-align:center;font-size:12px;color:#9aab9f;line-height:1.9}
-.sheet-pivot-panel footer{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:11px;margin-top:10px;border-top:1px solid #edf2ee;font-size:10.5px;color:#91a195}
+.sheet-pivot-empty{padding:28px 8px;text-align:center;font-size:12px;color:#9ba0aa;line-height:1.9}
+.sheet-pivot-panel footer{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:11px;margin-top:10px;border-top:1px solid #edf2ee;font-size:10.5px;color:#9196a1}
 .sheet-pivot-panel footer div{display:flex;gap:7px}
-.sheet-pivot-panel footer button{display:flex;align-items:center;gap:4px;height:31px;padding:0 11px;border:1px solid #dfe8e1;border-radius:6px;background:#fff;color:#5f7c6b;font-size:11px}
-.sheet-pivot-panel footer button:hover{background:#f4faf6;color:#2b7255}
+.sheet-pivot-panel footer button{display:flex;align-items:center;gap:4px;height:31px;padding:0 11px;border:1px solid #dfe3ed;border-radius:6px;background:#fff;color:#656b76;font-size:11px}
+.sheet-pivot-panel footer button:hover{background:#f4faf6;color:#3370ff}
 @media(max-width:560px){.sheet-pivot-backdrop{padding:10px}.sheet-pivot-panel{padding:16px}.sheet-pivot-controls label{min-width:100px}}
