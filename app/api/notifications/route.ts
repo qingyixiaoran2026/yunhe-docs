@@ -10,13 +10,13 @@ export async function GET(request: Request) {
     const [list, unread] = await Promise.all([
       ctx.db
         .prepare(
-          "SELECT n.id, n.kind, n.file_id AS fileId, f.name AS fileName, f.mime AS fileMime, n.comment_id AS commentId, u.name AS actorName, n.preview, n.read_at AS readAt, n.created_at AS createdAt FROM notifications n JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id JOIN users u ON u.id = n.actor_id LEFT JOIN files f ON f.id = n.file_id AND f.trashed = 0 WHERE n.user_id = ? ORDER BY n.created_at DESC LIMIT ?",
+          "SELECT n.id, n.kind, n.file_id AS fileId, f.name AS fileName, f.mime AS fileMime, n.comment_id AS commentId, u.name AS actorName, n.preview, n.link, n.read_at AS readAt, n.created_at AS createdAt FROM notifications n LEFT JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id JOIN users u ON u.id = n.actor_id LEFT JOIN files f ON f.id = n.file_id AND f.trashed = 0 WHERE n.user_id = ? AND (m.user_id IS NOT NULL OR n.kind = 'share') ORDER BY n.created_at DESC LIMIT ?",
         )
         .bind(ctx.user.id, limit)
         .all(),
       ctx.db
         .prepare(
-          "SELECT count(*) AS total FROM notifications n JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id WHERE n.user_id = ? AND n.read_at IS NULL",
+          "SELECT count(*) AS total FROM notifications n LEFT JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id WHERE n.user_id = ? AND n.read_at IS NULL AND (m.user_id IS NOT NULL OR n.kind = 'share')",
         )
         .bind(ctx.user.id)
         .first<{ total: number }>(),

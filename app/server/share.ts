@@ -1,3 +1,5 @@
+import { HttpError, type Context } from "./store";
+
 export const SHARE_TOKEN_PATTERN = /^[0-9a-f]{64}$/i;
 
 export function randomShareToken(): string {
@@ -47,4 +49,14 @@ export async function shareAccessCookie(tokenHash: string, passwordHash: string)
 export function isShareLinkExpired(expiresAt: string | null | undefined): boolean {
   if (!expiresAt) return false;
   return new Date(expiresAt).getTime() <= Date.now();
+}
+
+export async function requireShareManager(ctx: Context) {
+  const membership = await ctx.db
+    .prepare("SELECT role FROM memberships WHERE workspace_id = ? AND user_id = ? LIMIT 1")
+    .bind(ctx.workspace.id, ctx.user.id)
+    .first<{ role: string }>();
+  if (!membership || membership.role === "viewer") {
+    throw new HttpError(403, "只有空间管理员或空间编辑者可以管理外部成员的分享访问。");
+  }
 }

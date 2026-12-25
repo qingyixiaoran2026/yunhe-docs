@@ -33,6 +33,9 @@ export const files = sqliteTable("files", {
   objectKey: text("object_key"),
   ownerId: text("owner_id").notNull().references(() => users.id),
   trashed: integer("trashed", { mode: "boolean" }).notNull().default(false),
+  aiDisabled: integer("ai_disabled").notNull().default(0),
+  extractedText: text("extracted_text"),
+  extractedAt: text("extracted_at"),
   trashGroup: text("trash_group"),
   version: integer("version").notNull().default(1),
   createdAt: text("created_at").notNull(),
@@ -59,6 +62,9 @@ export const comments = sqliteTable("comments", {
   anchorText: text("anchor_text"),
   anchorStart: text("anchor_start"),
   anchorEnd: text("anchor_end"),
+  sheetPageId: text("sheet_page_id"),
+  anchorCell: text("anchor_cell"),
+  anchorEndCell: text("anchor_end_cell"),
   createdAt: text("created_at").notNull(),
 }, (t) => [index("comments_file_idx").on(t.fileId), index("comments_parent_idx").on(t.parentId)]);
 
@@ -122,6 +128,7 @@ export const notifications = sqliteTable("notifications", {
   actorId: text("actor_id").notNull(),
   kind: text("kind").notNull(),
   preview: text("preview").notNull(),
+  link: text("link"),
   readAt: text("read_at"),
   createdAt: text("created_at").notNull(),
 }, (t) => [
@@ -218,6 +225,20 @@ export const sheetPresence = sqliteTable("sheet_presence", {
   endCell: text("end_cell"),
 }, t => [primaryKey({ columns: [t.fileId, t.userId, t.clientId] }), index("sheet_presence_seen_idx").on(t.fileId, t.lastSeen)]);
 
+// 表格版本快照：保存整张表（所有工作表、单元格、合并区域与规则配置）的完整 JSON。
+export const sheetVersions = sqliteTable("sheet_versions", {
+  id: text("id").primaryKey(),
+  fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  summary: text("summary").notNull().default(""),
+  content: text("content").notNull(),
+  cells: integer("cells").notNull().default(0),
+  kind: text("kind", { enum: ["manual", "auto"] }).notNull().default("manual"),
+  label: text("label"),
+  createdBy: text("created_by").notNull(),
+  createdAt: text("created_at").notNull(),
+}, t => [index("sheet_versions_file_idx").on(t.fileId, t.createdAt)]);
+
 export const sheetMerges = sqliteTable("sheet_merges", {
   fileId: text("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
   startCell: text("start_cell").notNull(),
@@ -247,6 +268,74 @@ export const aiSettings = sqliteTable("ai_settings", {
   apiKey: text("api_key").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+// 应用级键值配置（如自动生成的 AI 密钥加密口令）与 AI 调用用量记录。
+export const appSettings = sqliteTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const aiUsage = sqliteTable("ai_usage", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull(),
+  userId: text("user_id").notNull(),
+  fileId: text("file_id"),
+  task: text("task").notNull(),
+  model: text("model").notNull(),
+  chars: integer("chars").notNull().default(0),
+  ok: integer("ok").notNull().default(1),
+  errorCode: text("error_code"),
+  durationMs: integer("duration_ms").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+}, t => [index("ai_usage_workspace_idx").on(t.workspaceId, t.createdAt)]);
+
+// 安全审计事件（登录、密码修改、两步验证、SSO 等账号级操作）
+export const securityEvents = sqliteTable("security_events", {
+  id: text("id").primaryKey(),
+  userId: text("user_id"),
+  email: text("email").notNull().default(""),
+  action: text("action").notNull(),
+  detail: text("detail").notNull().default(""),
+  ip: text("ip").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+}, t => [index("security_events_created_idx").on(t.createdAt), index("security_events_user_idx").on(t.userId, t.createdAt)]);
+
+// 账号两步验证（TOTP）
+export const userTotp = sqliteTable("user_totp", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull().default(""),
+  pendingSecret: text("pending_secret"),
+  recoveryCodes: text("recovery_codes").notNull().default("[]"),
+  enabled: integer("enabled").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+// 工作空间 SSO（OIDC）配置与一次性登录 state
+export const ssoConfig = sqliteTable("sso_config", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  issuer: text("issuer").notNull(),
+  clientId: text("client_id").notNull(),
+  clientSecret: text("client_secret").notNull(),
+  emailDomain: text("email_domain").notNull().default(""),
+  defaultRole: text("default_role").notNull().default("editor"),
+  authorizationEndpoint: text("authorization_endpoint").notNull().default(""),
+  tokenEndpoint: text("token_endpoint").notNull().default(""),
+  userinfoEndpoint: text("userinfo_endpoint").notNull().default(""),
+  enabled: integer("enabled").notNull().default(1),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const ssoStates = sqliteTable("sso_states", {
+  state: text("state").primaryKey(),
+  workspaceId: text("workspace_id").notNull(),
+  nonce: text("nonce").notNull(),
+  returnTo: text("return_to").notNull().default("/"),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull(),
+}, t => [index("sso_states_expiry_idx").on(t.expiresAt)]);
 
 export const pdfJobs = sqliteTable("pdf_jobs", {
   id: text("id").primaryKey(),

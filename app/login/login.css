@@ -97,3 +97,10 @@
 @media(prefers-reduced-motion:reduce){
   .login-page *{transition:none!important}
 }
+.login-sso{margin-top:14px;padding-top:14px;border-top:1px solid #e5e6eb;display:flex;flex-direction:column;gap:6px;align-items:center}
+.login-sso-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;height:38px;border:1px solid #d0d7e6;border-radius:8px;background:#f7f9ff;color:#245bdb;font-size:13px;cursor:pointer}
+.login-sso-button:hover{background:#edf2ff;border-color:#9db8ff}
+.login-sso-button:disabled{opacity:.6;cursor:default}
+.login-sso small{font-size:11px;color:#8a909c;text-align:center;line-height:1.6}
+.login-2fa-hint{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#8a909c;line-height:1.5}
+.login-2fa-hint button{color:#3370ff;background:none;border:0;padding:0;font-size:11px;cursor:pointer;text-decoration:underline}

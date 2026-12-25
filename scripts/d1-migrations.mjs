@@ -38,6 +38,10 @@ export const MIGRATION_PROBES = {
   "0025_comment_inline_anchor.sql": { kind: "column", table: "comments", column: "anchor_start" },
   "0026_share_link_permissions.sql": { kind: "table", name: "shared_file_access" },
   "0027_ai_settings.sql": { kind: "table", name: "ai_settings" },
+  "0028_sheet_comments_and_versions.sql": { kind: "table", name: "sheet_versions" },
+  "0029_share_notifications_link.sql": { kind: "column", table: "notifications", column: "link" },
+  "0030_ai_enhancements.sql": { kind: "table", name: "ai_usage" },
+  "0031_audit_search_2fa_sso.sql": { kind: "table", name: "security_events" },
 };
 
 export const ENSURE_MIGRATIONS_TABLE_SQL =

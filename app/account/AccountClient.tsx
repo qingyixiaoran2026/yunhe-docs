@@ -18,6 +18,12 @@ export default function AccountClient(){
   const[formBusy,setFormBusy]=useState(false),[formError,setFormError]=useState(""),[formSuccess,setFormSuccess]=useState("");
   const[revokeBusy,setRevokeBusy]=useState(false),[revokeError,setRevokeError]=useState(""),[revokeSuccess,setRevokeSuccess]=useState("");
   const[logoutBusy,setLogoutBusy]=useState(false);
+  const[twoFactor,setTwoFactor]=useState<{enabled:boolean;pending:boolean;recoveryCodesLeft:number}|null>(null);
+  const[twoFactorSetup,setTwoFactorSetup]=useState<{secret:string;otpauthUrl:string}|null>(null);
+  const[twoFactorCode,setTwoFactorCode]=useState("");
+  const[disablePassword,setDisablePassword]=useState(""),[disableCode,setDisableCode]=useState("");
+  const[twoFactorBusy,setTwoFactorBusy]=useState(false),[twoFactorError,setTwoFactorError]=useState(""),[twoFactorSuccess,setTwoFactorSuccess]=useState("");
+  const[recoveryCodes,setRecoveryCodes]=useState<string[]>([]);
 
   const fetchMe=useCallback(async()=>{
     const response=await fetch("/api/auth/me",{cache:"no-store"});
@@ -30,6 +36,63 @@ export default function AccountClient(){
     fetchMe().then(nextUser=>{if(active)setUser(nextUser);}).catch(caught=>{if(active){setUser(null);setLoadError(messageOf(caught));}}).finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
   },[fetchMe]);
+  useEffect(()=>{
+    if(!user)return;
+    let active=true;
+    fetch("/api/auth/2fa",{cache:"no-store"}).then(response=>response.json().catch(()=>({}))).then((raw:unknown)=>{
+      const payload=(raw??{}) as {enabled?:boolean;pending?:boolean;recoveryCodesLeft?:number};
+      if(active&&typeof payload.enabled==="boolean")setTwoFactor({enabled:payload.enabled,pending:Boolean(payload.pending),recoveryCodesLeft:Number(payload.recoveryCodesLeft)||0});
+    }).catch(()=>{});
+    return()=>{active=false;};
+  },[user]);
+
+  function clearTwoFactorMessages(){setTwoFactorError("");setTwoFactorSuccess("");}
+
+  async function startTwoFactorSetup(){
+    if(twoFactorBusy)return;
+    clearTwoFactorMessages();setTwoFactorBusy(true);setRecoveryCodes([]);
+    try{
+      const response=await fetch("/api/auth/2fa/setup",{method:"POST",headers:{"Content-Type":"application/json"}});
+      const payload=await response.json().catch(()=>({})) as {secret?:string;otpauthUrl?:string;error?:string};
+      if(!response.ok||!payload.secret||!payload.otpauthUrl)throw new Error(payload.error||"生成密钥失败，请稍后重试。");
+      setTwoFactorSetup({secret:payload.secret,otpauthUrl:payload.otpauthUrl});setTwoFactorCode("");
+      setTwoFactor(previous=>previous?{...previous,pending:true}:{enabled:false,pending:true,recoveryCodesLeft:0});
+    }catch(caught){setTwoFactorError(messageOf(caught));}
+    finally{setTwoFactorBusy(false);}
+  }
+
+  async function enableTwoFactor(){
+    if(twoFactorBusy)return;
+    clearTwoFactorMessages();
+    if(!/^\d{6}$/.test(twoFactorCode.trim())){setTwoFactorError("请输入 6 位数字验证码。");return;}
+    setTwoFactorBusy(true);
+    try{
+      const response=await fetch("/api/auth/2fa/enable",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:twoFactorCode.trim()})});
+      const payload=await response.json().catch(()=>({})) as {recoveryCodes?:string[];error?:string};
+      if(!response.ok)throw new Error(payload.error||"开启失败，请稍后重试。");
+      const codes=Array.isArray(payload.recoveryCodes)?payload.recoveryCodes:[];
+      setRecoveryCodes(codes);setTwoFactor({enabled:true,pending:false,recoveryCodesLeft:codes.length});setTwoFactorSetup(null);setTwoFactorCode("");
+      setTwoFactorSuccess("两步验证已开启。请立即保存下面的一次性恢复码。");
+    }catch(caught){setTwoFactorError(messageOf(caught));}
+    finally{setTwoFactorBusy(false);}
+  }
+
+  async function disableTwoFactor(){
+    if(twoFactorBusy)return;
+    clearTwoFactorMessages();
+    if(!disablePassword){setTwoFactorError("请输入当前密码。");return;}
+    if(!disableCode.trim()){setTwoFactorError("请输入验证码或恢复码。");return;}
+    setTwoFactorBusy(true);
+    try{
+      const response=await fetch("/api/auth/2fa/disable",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:disablePassword,code:disableCode.trim()})});
+      const payload=await response.json().catch(()=>({})) as {error?:string};
+      if(!response.ok)throw new Error(payload.error||"关闭失败，请稍后重试。");
+      setTwoFactor({enabled:false,pending:false,recoveryCodesLeft:0});setDisablePassword("");setDisableCode("");setRecoveryCodes([]);
+      setTwoFactorSuccess("两步验证已关闭。");
+    }catch(caught){setTwoFactorError(messageOf(caught));}
+    finally{setTwoFactorBusy(false);}
+  }
+
   async function retry(){
     setLoading(true);setLoadError("");
     try{setUser(await fetchMe());}
@@ -181,6 +244,41 @@ export default function AccountClient(){
                 {formBusy?"正在更新密码…":"更新密码"}
               </button>
             </form>
+          </section>
+          <section className="account-card" aria-labelledby="account-2fa-title">
+            <div className="account-card-head">
+              <span className="account-card-icon"><ShieldCheck size={20}/></span>
+              <div><h2 id="account-2fa-title">两步验证（TOTP）</h2><p>开启后登录新设备时，除密码外还需输入验证器 App 生成的 6 位动态验证码。</p></div>
+            </div>
+            {twoFactorError&&<div className="login-error account-status" role="alert"><Info size={15}/><span>{twoFactorError}</span></div>}
+            {twoFactorSuccess&&<div className="account-success account-status" role="status"><Check size={15}/><span>{twoFactorSuccess}</span></div>}
+            {recoveryCodes.length>0&&<div className="account-recovery-box">
+              <strong>一次性恢复码（仅显示这一次，请立即保存）</strong>
+              <div className="account-recovery-codes">{recoveryCodes.map(code=><code key={code}>{code}</code>)}</div>
+              <small>手机丢失或无法获取验证码时，每个恢复码可替代验证码登录一次；用完后不可再次查看。</small>
+            </div>}
+            {twoFactor?.enabled?<div className="account-2fa-disable">
+              <p className="account-hint">已开启两步验证。剩余恢复码：{twoFactor.recoveryCodesLeft} 个。关闭需要验证当前密码和验证码。</p>
+              <label className="login-field"><span>当前密码</span><input type="password" value={disablePassword} onChange={event=>setDisablePassword(event.target.value)} autoComplete="current-password" maxLength={128} disabled={twoFactorBusy}/></label>
+              <label className="login-field"><span>验证码或恢复码</span><input value={disableCode} onChange={event=>setDisableCode(event.target.value)} placeholder="6 位验证码或恢复码" maxLength={32} autoComplete="one-time-code" disabled={twoFactorBusy}/></label>
+              <div className="account-actions-row"><button type="button" className="account-button" onClick={()=>void disableTwoFactor()} disabled={twoFactorBusy}>{twoFactorBusy?<LoaderCircle className="spin" size={16}/>:<ShieldCheck size={16}/>}<span>关闭两步验证</span></button></div>
+            </div>
+            :twoFactorSetup?<div className="account-2fa-setup">
+              <p className="account-hint">1. 在验证器 App（Google Authenticator、Microsoft Authenticator、1Password 等）中手动添加账号，参数：基于时间，6 位，30 秒。密钥：</p>
+              <div className="account-2fa-secret"><code>{twoFactorSetup.secret}</code></div>
+              <p className="account-hint">或复制下面的 otpauth 链接导入验证器：</p>
+              <code className="account-2fa-link">{twoFactorSetup.otpauthUrl}</code>
+              <p className="account-hint">2. 输入验证器 App 当前显示的 6 位验证码完成开启：</p>
+              <label className="login-field"><span>6 位验证码</span><input value={twoFactorCode} onChange={event=>setTwoFactorCode(event.target.value.replace(/\D/g,"").slice(0,6))} placeholder="000000" maxLength={6} inputMode="numeric" autoComplete="one-time-code" disabled={twoFactorBusy}/></label>
+              <div className="account-actions-row">
+                <button type="button" className="account-button" onClick={()=>void enableTwoFactor()} disabled={twoFactorBusy}>{twoFactorBusy?<LoaderCircle className="spin" size={16}/>:<Check size={16}/>}<span>验证并开启</span></button>
+                <button type="button" className="account-button subtle" onClick={()=>{setTwoFactorSetup(null);setTwoFactorCode("");clearTwoFactorMessages();}} disabled={twoFactorBusy}>取消</button>
+              </div>
+            </div>
+            :<>
+              <p className="account-hint">尚未开启两步验证。开启后登录新设备需输入动态验证码，并生成 8 个一次性恢复码。</p>
+              <div className="account-actions-row"><button type="button" className="account-button" onClick={()=>void startTwoFactorSetup()} disabled={twoFactorBusy}>{twoFactorBusy?<LoaderCircle className="spin" size={16}/>:<KeyRound size={16}/>}<span>开启两步验证</span></button></div>
+            </>}
           </section>
           <section className="account-card" aria-labelledby="account-sessions-title">
             <div className="account-card-head">

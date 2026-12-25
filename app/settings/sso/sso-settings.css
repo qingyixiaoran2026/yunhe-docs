@@ -1,0 +1,8 @@
+.sso-select{height:38px;border:1px solid #dee2ec;border-radius:8px;padding:0 10px;font-size:13px;color:#2f3237;background:#fbfdfc;outline:none}
+.sso-select:focus{border-color:#2869f6;background:#fff}
+.sso-advanced{border:1px solid #e6e9f0;border-radius:9px;padding:10px 12px;margin-bottom:13px;background:#fafbfc}
+.sso-advanced summary{font-size:12px;color:#565b65;cursor:pointer}
+.sso-advanced[open] summary{margin-bottom:10px}
+.sso-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#3f434b;margin:6px 0 10px;cursor:pointer}
+.sso-callback{margin-top:2px}
+.sso-tip{display:flex;align-items:flex-start;gap:6px;margin:14px 0 0;font-size:11.5px;line-height:1.7;color:#8a909c}

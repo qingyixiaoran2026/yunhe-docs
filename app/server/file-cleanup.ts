@@ -13,6 +13,7 @@ export const FILE_DELETE_CHILD_TABLES = [
   "shared_file_access",
   "share_links",
   "sheet_merges",
+  "sheet_versions",
   "sheet_presence",
   "sheet_cells",
   "sheet_pages",

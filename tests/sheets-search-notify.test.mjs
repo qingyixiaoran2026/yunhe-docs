@@ -96,7 +96,8 @@ await check("全文搜索可检索尚未生成历史版本的新建/导入 Yjs �
   d1.sqlite.exec(`
     CREATE TABLE files (
       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL,
-      kind TEXT NOT NULL, mime TEXT NOT NULL, trashed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+      kind TEXT NOT NULL, mime TEXT NOT NULL, trashed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
+      extracted_text TEXT
     );
     CREATE TABLE document_versions (
       id TEXT PRIMARY KEY, file_id TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL
@@ -114,7 +115,7 @@ await check("全文搜索可检索尚未生成历史版本的新建/导入 Yjs �
 
   const now = new Date().toISOString();
   d1.sqlite
-    .prepare("INSERT INTO files VALUES ('doc_new','ws1','新导入方案','file','application/vnd.yunhe.document',0,?)")
+    .prepare("INSERT INTO files (id, workspace_id, name, kind, mime, trashed, updated_at) VALUES ('doc_new','ws1','新导入方案','file','application/vnd.yunhe.document',0,?)")
     .run(now);
   const ydoc = new Y.Doc();
   const p = new Y.XmlElement("paragraph");
@@ -127,7 +128,7 @@ await check("全文搜索可检索尚未生成历史版本的新建/导入 Yjs �
   d1.sqlite.prepare("INSERT INTO document_updates (file_id, payload) VALUES ('doc_new', ?)").run(payload);
 
   d1.sqlite
-    .prepare("INSERT INTO files VALUES ('sheet_1','ws1','年度排期表','file','application/vnd.yunhe.sheet',0,?)")
+    .prepare("INSERT INTO files (id, workspace_id, name, kind, mime, trashed, updated_at) VALUES ('sheet_1','ws1','年度排期表','file','application/vnd.yunhe.sheet',0,?)")
     .run(now);
   d1.sqlite.prepare("INSERT INTO sheet_pages VALUES ('sheet_1','sheet_1','Sheet1',0)").run();
   d1.sqlite.prepare("INSERT INTO sheet_pages VALUES ('uuid_p2','sheet_1','二季度预算',1)").run();

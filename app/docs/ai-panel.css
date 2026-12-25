@@ -20,3 +20,9 @@
 .ai-panel-result textarea{width:100%;min-height:120px;max-height:280px;resize:vertical;border:1px solid #dde1ec;border-radius:9px;padding:10px 11px;font-size:13px;line-height:1.8;color:#2f3237;background:#fbfdfc;outline:none}
 .ai-panel-result textarea:focus{border-color:#8f9fc0;background:#fff}
 .ai-panel-result small{display:block;margin-top:5px;font-size:11px;color:#969ba6}
+.ai-panel-head-actions{display:flex;align-items:center;gap:6px}
+.ai-panel-head-actions .ai-panel-toggle{display:inline-flex;align-items:center;gap:4px;width:auto;height:28px;padding:0 9px;border-radius:7px;border:1px solid #e2e6ef;background:#f7f9fc;color:#646a73;font-size:11.5px;cursor:pointer}
+.ai-panel-head-actions .ai-panel-toggle:hover{background:#eef2f9;border-color:#cfd7e6}
+.ai-panel-head-actions .ai-panel-toggle.off{background:#eaf1ff;border-color:#9db8ff;color:#245bdb}
+.ai-panel-head-actions .ai-panel-toggle:disabled{opacity:.6;cursor:default}
+.ai-panel-disabled{margin:0;font-size:12px;color:#8a6a1f;background:#fdf6e6;border-radius:8px;padding:8px 10px}

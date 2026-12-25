@@ -1,7 +1,7 @@
 import "./_ts-loader.mjs";
 import assert from "node:assert/strict";
 
-const { aiPrompt, callAi, extractFormula, normalizeAiBaseUrl, validAiKey, validAiModel, DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } = await import("../app/server/ai.ts");
+const { aiPrompt, callAi, extractFormula, normalizeAiBaseUrl, validAiKey, validAiModel, DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL, encryptWithSecret, decryptWithSecret, isEncryptedAiKey, openAiStream } = await import("../app/server/ai.ts");
 let passed = 0;
 async function check(name, run) {
   await run();
@@ -70,6 +70,64 @@ await check("上游调用：OpenAI 兼容请求格式、错误映射与超时", 
 
     globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
     await assert.rejects(() => callAi({ baseUrl: "https://ai.example.com/v1", model: "m", apiKey: "sk-secret-000000" }, "summarize", "文字"), (error) => error.status === 502 && /无法连接/.test(error.message));
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+await check("API Key 加密：AES-GCM 往返、密文不含明文、错误口令与旧明文兼容", async () => {
+  const plain = "sk-super-secret-key-123456";
+  const encrypted = await encryptWithSecret("install-secret-a", plain);
+  assert.ok(isEncryptedAiKey(encrypted));
+  assert.notEqual(encrypted, plain);
+  assert.ok(!encrypted.includes(plain));
+  assert.equal(encrypted.split(":").length, 4);
+  assert.equal(await decryptWithSecret("install-secret-a", encrypted), plain);
+  const second = await encryptWithSecret("install-secret-a", plain);
+  assert.notEqual(second, encrypted, "每次加密应使用随机 IV");
+  await assert.rejects(() => decryptWithSecret("install-secret-b", encrypted), (error) => error && error.status === 500 && /解密失败/.test(error.message));
+  assert.equal(await decryptWithSecret("install-secret-a", plain), plain, "旧版明文记录原样返回");
+  await assert.rejects(() => decryptWithSecret("install-secret-a", "enc:v1:bad"), (error) => error && error.status === 500);
+});
+
+await check("流式输出：解析上游 SSE 增量并转成纯文本流，结束回调上报成功", async () => {
+  const previousFetch = globalThis.fetch;
+  const calls = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url, init, body: JSON.parse(String(init.body)) });
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"你"}}]}\n\n'));
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"好"}}]}\n\n'));
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+    };
+    let finished = null;
+    let finishCode = null;
+    const stream = await openAiStream({ baseUrl: "https://ai.example.com/v1", model: "mock-model", apiKey: "sk-secret-000000" }, "polish", "原始文字", {}, (ok, code) => { finished = ok; finishCode = code; });
+    const text = await new Response(stream).text();
+    assert.equal(text, "你好");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.stream, true);
+    assert.equal(calls[0].init.headers.Authorization, "Bearer sk-secret-000000");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(finished, true);
+    assert.equal(finishCode, undefined);
+
+    // 上游不支持 stream，返回完整 JSON 时退化为一次性输出
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: "完整结果" } }] });
+    let fallbackFinished = null;
+    const fallback = await openAiStream({ baseUrl: "https://ai.example.com/v1", model: "m", apiKey: "sk-secret-000000" }, "summarize", "文字", {}, (ok) => { fallbackFinished = ok; });
+    assert.equal(await new Response(fallback).text(), "完整结果");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(fallbackFinished, true);
+
+    globalThis.fetch = async () => new Response("upstream boom", { status: 500 });
+    await assert.rejects(() => openAiStream({ baseUrl: "https://ai.example.com/v1", model: "m", apiKey: "sk-secret-000000" }, "polish", "文字"), (error) => error.status === 502 && /HTTP 500/.test(error.message));
   } finally {
     globalThis.fetch = previousFetch;
   }

@@ -1,4 +1,5 @@
 import { activity, api, body, checkParent, context, HttpError, json, mutation, parentValue, uniqueName, validName, writable } from "@/app/server/store";
+import { extractAttachmentText, extractKindFor } from "@/app/server/attachment-text";
 export const dynamic = "force-dynamic";
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const MAX_WORKSPACE_STORAGE_BYTES = 200 * 1024 * 1024;
@@ -56,9 +57,26 @@ export async function POST(request: Request) {
     const key = file ? `${ctx.workspace.id}/${id}` : null;
     const safeMime = file ? sanitizeUploadMime(file.type) : "";
     const now = new Date().toISOString();
-    if (file && key) await ctx.bucket.put(key, file.stream(), { httpMetadata: { contentType: safeMime } });
+    // 可提取文本的附件（文本/代码/HTML/DOCX/PDF）在上传时同步建立全文索引。
+    let extractedText: string | null = null;
+    let extractedAt: string | null = null;
+    let fileBuffer: ArrayBuffer | null = null;
+    if (file && extractKindFor(safeMime, name)) {
+      try {
+        fileBuffer = await file.arrayBuffer();
+        const text = await extractAttachmentText(new Uint8Array(fileBuffer), safeMime, name);
+        if (text) { extractedText = text; extractedAt = now; }
+      } catch {
+        extractedText = null;
+        extractedAt = null;
+      }
+    }
+    if (file && key) {
+      if (fileBuffer) await ctx.bucket.put(key, fileBuffer, { httpMetadata: { contentType: safeMime } });
+      else await ctx.bucket.put(key, file.stream(), { httpMetadata: { contentType: safeMime } });
+    }
     try { await ctx.db.batch([
-      ctx.db.prepare("INSERT INTO files (id, workspace_id, parent_id, name, kind, mime, size, object_key, owner_id, trashed, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)").bind(id, ctx.workspace.id, parentId, name, file ? "file" : "folder", safeMime, file?.size || 0, key, ctx.user.id, now, now),
+      ctx.db.prepare("INSERT INTO files (id, workspace_id, parent_id, name, kind, mime, size, object_key, owner_id, trashed, version, created_at, updated_at, extracted_text, extracted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?)").bind(id, ctx.workspace.id, parentId, name, file ? "file" : "folder", safeMime, file?.size || 0, key, ctx.user.id, now, now, extractedText, extractedAt),
       activity(ctx, file ? "上传了文件" : "创建了文件夹", name),
     ]); } catch (error) { if (key) await ctx.bucket.delete(key).catch(() => undefined); throw error; }
     return json({ id, name }, 201);

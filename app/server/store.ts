@@ -14,6 +14,7 @@ export type FileRow = {
   id: string; workspace_id: string; parent_id: string | null; name: string;
   kind: "folder" | "file"; mime: string; size: number; object_key: string | null;
   owner_id: string; trashed: number; trash_group: string | null; version: number;
+  ai_disabled: number;
   created_at: string; updated_at: string;
 };
 

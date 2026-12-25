@@ -1,0 +1,47 @@
+.sheet-comments-overlay{position:fixed;inset:0;z-index:80;background:rgba(31,35,41,.45);display:flex;align-items:center;justify-content:center;padding:20px;font-family:var(--lark-font,Arial,"PingFang SC","Microsoft YaHei",sans-serif)}
+.sheet-comments-panel{width:min(520px,100%);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;background:#fff;border:1px solid #e5e6eb;border-radius:10px;box-shadow:0 12px 32px rgba(31,35,41,.16);color:#1f2329;overflow:hidden}
+.sheet-comments-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 12px;border-bottom:1px solid #e5e6eb}
+.sheet-comments-panel h2{display:flex;align-items:center;gap:7px;margin:0;font-size:15px;font-weight:600;color:#1f2329}
+.sheet-comments-panel h2 span{font-weight:400;font-size:12px;color:#8f959e;background:#f0f1f3;border-radius:4px;padding:1px 6px}
+.sheet-comments-panel header p{margin:5px 0 0;font-size:11.5px;color:#8f959e;line-height:1.6}
+.sheet-comments-head-actions{display:flex;align-items:center;gap:6px;flex:none}
+.sheet-comments-head-actions button{height:28px;padding:0 8px;border-radius:6px;font-size:11.5px;color:#646a73;background:#fff;border:1px solid #dee0e3;display:inline-flex;align-items:center;gap:4px}
+.sheet-comments-head-actions button:hover{background:#f5f6f7;color:#1f2329}
+.sheet-comments-head-actions button.active{background:#e8f0ff;border-color:#b8ccff;color:#3370ff}
+.sheet-comments-list{flex:1;overflow:auto;padding:14px 18px;min-height:120px}
+.sheet-comments-list>article{padding:0 0 14px;margin:0 0 14px;border-bottom:1px solid #eff0f1}
+.sheet-comments-list>article.resolved{opacity:.72}
+.sheet-comment-head{display:flex;align-items:center;gap:7px}
+.sheet-comment-avatar{width:22px;height:22px;border-radius:50%;background:#e8f0ff;color:#3370ff;display:grid;place-items:center;font-size:11px;font-weight:500;flex:none}
+.sheet-comment-avatar.small{width:18px;height:18px;font-size:10px}
+.sheet-comment-head strong{font-size:12.5px;font-weight:500;color:#1f2329}
+.sheet-comment-head time{font-size:11px;color:#a6abb3;margin-left:auto}
+.sheet-comment-resolved{font-style:normal;font-size:10.5px;color:#00a870;background:#e8f8f1;border-radius:4px;padding:1px 6px}
+.sheet-comment-anchor{display:inline-block;margin:7px 0 0;padding:2px 7px;border-radius:4px;border-left:3px solid #3370ff;background:#f5f8ff;color:#3370ff;font-size:11.5px;font-weight:500}
+.sheet-comment-anchor:hover{background:#e8f0ff}
+.sheet-comments-list article p{margin:7px 0 0;font-size:13px;line-height:1.7;color:#1f2329;white-space:pre-wrap;overflow-wrap:anywhere}
+.sheet-comment-actions{display:flex;align-items:center;gap:10px;margin-top:8px}
+.sheet-comment-actions button{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:#3370ff;padding:2px 4px;border-radius:4px}
+.sheet-comment-actions button:hover{background:#f5f8ff}
+.sheet-comment-actions button.danger{color:#f54a45}
+.sheet-comment-replies{margin:10px 0 0 28px;padding:8px 10px;border-radius:6px;background:#f7f8fa;display:flex;flex-direction:column;gap:8px}
+.sheet-comment-reply{padding:0}
+.sheet-comment-reply p{margin:4px 0 0;font-size:12.5px}
+.sheet-comment-reply-form{display:flex;gap:6px;margin:10px 0 0 28px}
+.sheet-comment-reply-form input{flex:1;min-width:0;height:32px;border:1px solid #dee0e3;border-radius:6px;padding:0 9px;font-size:12.5px;color:#1f2329;background:#fff}
+.sheet-comment-reply-form input:focus{outline:none;border-color:#3370ff;box-shadow:0 0 0 2px rgba(51,112,255,.14)}
+.sheet-comment-reply-form button{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 11px;border-radius:6px;background:#3370ff;color:#fff;font-size:12px}
+.sheet-comment-reply-form button:disabled{opacity:.55}
+.sheet-comments-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:28px 8px;color:#8f959e;font-size:12.5px}
+.sheet-comments-empty svg{color:#c9cdd4}
+.sheet-comment-composer{border-top:1px solid #e5e6eb;padding:12px 18px 14px;display:flex;flex-direction:column;gap:8px}
+.sheet-comment-quote{font-size:11.5px;color:#646a73}
+.sheet-comment-quote button{margin-left:4px;padding:1px 7px;border-radius:4px;background:#e8f0ff;color:#3370ff;font-size:11.5px;font-weight:500}
+.sheet-comment-composer textarea{width:100%;min-height:74px;resize:vertical;border:1px solid #dee0e3;border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.6;color:#1f2329;background:#fff}
+.sheet-comment-composer textarea:focus{outline:none;border-color:#3370ff;box-shadow:0 0 0 2px rgba(51,112,255,.14)}
+.sheet-comment-composer-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:#8f959e}
+.sheet-comment-composer-actions button{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 13px;border-radius:6px;background:#3370ff;color:#fff;font-size:12.5px}
+.sheet-comment-composer-actions button:hover:not(:disabled){background:#245bdb}
+.sheet-comment-composer-actions button:disabled{opacity:.55}
+.sheet-comments-readonly{padding:12px 18px;font-size:12px;color:#8f959e;border-top:1px solid #e5e6eb}
+.sheet-comment-dot{position:absolute;top:0;right:0;width:0;height:0;border-top:7px solid #f54a45;border-left:7px solid transparent;pointer-events:none;z-index:2}

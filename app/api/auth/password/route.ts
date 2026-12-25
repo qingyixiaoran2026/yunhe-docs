@@ -4,6 +4,7 @@ import { createSession, parseCookies, resolveSessionUser, SESSION_COOKIE } from 
 import { jsonWithCookies } from "@/app/server/auth";
 import { isSecureRequest } from "@/app/server/auth-guard";
 import { clearRateLimit, enforceRateLimit } from "@/app/server/rate-limit";
+import { recordSecurityEvent, securityEventFromRequest } from "@/app/server/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
     ]);
     await clearRateLimit(db, limitKey);
     const rotated = await createSession(db, user.id, isSecureRequest(request));
+    await recordSecurityEvent(db, securityEventFromRequest(request, { userId: user.id, email: user.email, action: "修改密码", detail: "已退出其他设备会话" }));
     return jsonWithCookies({ ok: true }, 200, [rotated.cookie]);
   });
 }

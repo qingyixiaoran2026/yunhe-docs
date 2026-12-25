@@ -64,7 +64,8 @@ pass("查看者不能导入");
 
 for (const [label, data] of [
   ["行数过小", { rows: 4, cols: 5, cells: [{ cell: "A1", value: "x" }] }],
-  ["列数过大", { rows: 6, cols: 27, cells: [{ cell: "A1", value: "x" }] }],
+  ["列数过大", { rows: 6, cols: 53, cells: [{ cell: "A1", value: "x" }] }],
+  ["行数过大", { rows: 1001, cols: 5, cells: [{ cell: "A1", value: "x" }] }],
   ["空单元格", { rows: 6, cols: 5, cells: [] }],
   ["越界单元格", { rows: 6, cols: 5, cells: [{ cell: "Z1", value: "x" }] }],
 ]) {
