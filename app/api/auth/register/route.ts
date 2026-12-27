@@ -11,7 +11,7 @@ import {
 import { isSecureRequest } from "@/app/server/auth-guard";
 import { clientIp, enforceRateLimit } from "@/app/server/rate-limit";
 import {
-  emailDeliveryConfigured,
+  emailVerificationRequired,
   issueEmailVerificationCode,
   verifyTurnstile,
 } from "@/app/server/email-verification";
@@ -32,9 +32,9 @@ export async function POST(request: Request) {
     const input = await body(request);
     await verifyTurnstile(request, input.turnstileToken);
     const email = normalizeEmail(input.email);
-    // 未配置真实发件服务的本地集成脚本可以省略账号名；启用邮箱验证后注册必须明确填写。
+    // 需要邮箱验证码时注册必须明确填写账号；验证码流程关闭时允许本地脚本省略账号名。
     const username =
-      input.username === undefined && !emailDeliveryConfigured()
+      input.username === undefined && !emailVerificationRequired()
         ? "local_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10)
         : normalizeUsername(input.username);
     let password: string;
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       throw error;
     }
 
-    if (emailDeliveryConfigured()) {
+    if (emailVerificationRequired()) {
       try {
         await issueEmailVerificationCode(db, email, { force: true });
       } catch (error) {

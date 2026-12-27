@@ -379,7 +379,7 @@ export default function LoginClient() {
                 config.emailVerification ? (
                   "账号名全局唯一，邮箱可以创建多个账号。下一步会发送真实验证码。"
                 ) : (
-                  "账号名全局唯一，邮箱可以创建多个账号。当前环境会先标记邮箱未验证。"
+                  "账号名全局唯一，邮箱可以创建多个账号。当前无需验证码，注册后会直接登录。"
                 )
               ) : (
                 "用唯一账号名或邮箱登录。同一邮箱有多个账号时，推荐直接填写账号名。"
@@ -609,7 +609,9 @@ export default function LoginClient() {
                 )}{" "}
                 {busy
                   ? registering
-                    ? "正在发送验证码…"
+                    ? config.emailVerification
+                      ? "正在发送验证码…"
+                      : "正在注册…"
                     : "正在登录…"
                   : registering
                   ? config.emailVerification
@@ -626,12 +628,12 @@ export default function LoginClient() {
             <span>
               <strong>
                 {config.emailVerification
-                  ? "真实邮箱验证已启用。"
-                  : "邮箱验证尚未配置。"}
+                  ? "邮箱验证已启用。"
+                  : "邮箱验证码当前已关闭。"}
               </strong>
               {config.emailVerification
                 ? "验证码发送到你的邮箱，验证成功后才创建登录会话。"
-                : "本地开发环境保留快捷注册，但账号会标记为未验证；配置 Resend 后会自动切换为真实验证码流程。"}
+                : "注册后可直接登录，登录时不会要求邮箱验证码；需要时可在部署配置中重新开启。"}
             </span>
           </div>
           {!awaitingEmailVerification && (

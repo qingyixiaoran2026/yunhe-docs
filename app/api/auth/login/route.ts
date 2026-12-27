@@ -19,7 +19,8 @@ import {
   securityEventFromRequest,
 } from "@/app/server/audit";
 import {
-  emailDeliveryConfigured,
+  emailVerificationRequired,
+  issueEmailVerificationCode,
   verifyTurnstile,
 } from "@/app/server/email-verification";
 
@@ -107,7 +108,8 @@ export async function POST(request: Request) {
       );
     }
     const row = matched[0];
-    if (emailDeliveryConfigured() && !row.emailVerifiedAt) {
+    if (emailVerificationRequired() && !row.emailVerifiedAt) {
+      await issueEmailVerificationCode(db, row.email, { force: true });
       return jsonWithCookies(
         {
           error: "邮箱尚未验证，请填写发送到邮箱的 6 位验证码。",
