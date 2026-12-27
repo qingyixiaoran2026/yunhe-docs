@@ -27,7 +27,7 @@ type CellAlign = "left" | "center" | "right";
 type SheetCell = { value: string; updatedAt: string; bold: boolean; italic: boolean; color: string | null; background: string | null; align: CellAlign; numberFormat: CellNumberFormat; border: boolean; rev: number };
 type Merge = { start: string; end: string };
 type Snapshot = { sheet: SheetMeta; cells: { cell: string; value: string; bold?: boolean; italic?: boolean; color?: string | null; background?: string | null; align?: string; numberFormat?: string; border?: boolean; rev?: number; updatedAt: string }[]; merges?: Merge[]; conditional?: ConditionalRule[]; validations?: ValidationRule[]; charts?: SheetChart[]; pivot?: PivotConfig | null; presence?: PresenceEntry[]; selfUserId?: string };
-type PresenceEntry = { userId: string; name: string; pageId: string; cell: string; endCell: string | null; lastSeen: string; clientCount: number };
+type PresenceEntry = { userId: string; name: string; pageId: string; cell: string; endCell: string | null; editing: boolean | number; lastSeen: string; clientCount: number };
 type CellDelta = { cell: string; value: string; updatedAt: string; rev: number };
 type CellsMessage = { type: "cells"; pageId: string; rev: number; cells: CellDelta[]; by?: { userId: string; name: string }; clientId?: string | null };
 type PresenceMessage = { type: "presence"; pageId: string; presence: PresenceEntry[] };
@@ -173,7 +173,7 @@ type GridCellProps = {
   readOnly: boolean;
   width?: number;
   hasComment?: boolean;
-  peerActive?: { name: string; color: string };
+  peerActive?: { name: string; color: string; editing?: boolean };
   peerOutline?: string;
   onSelect: (col: number, row: number, shiftKey: boolean, target: HTMLDivElement) => void;
   onStartEdit: (cell: string, col: number, row: number) => void;
@@ -216,7 +216,7 @@ const GridCell = memo(function GridCell({
   const tdStyle = {
     ...(width ? { width: width + "px", minWidth: width + "px", maxWidth: width + "px" } : {}),
     ...(bg || style?.border ? { background: bg, border: style?.border ? "1px solid #7fa38f" : undefined } : {}),
-    ...(peerActive ? { boxShadow: "inset 0 0 0 2px " + peerActive.color } : peerOutline ? { boxShadow: "inset 0 0 0 1px " + peerOutline } : {}),
+    ...(peerActive ? { boxShadow: "inset 0 0 0 " + (peerActive.editing ? 3 : 2) + "px " + peerActive.color, ...(peerActive.editing ? { background: peerActive.color + "14" } : {}) } : peerOutline ? { boxShadow: "inset 0 0 0 1px " + peerOutline } : {}),
   };
   const inline = {
     fontWeight: condBold ? 700 : style?.bold ? 700 : 400,
@@ -261,7 +261,7 @@ const GridCell = memo(function GridCell({
           onKeyDown={(event) => onCellKeyDown(event, col, row, cell)}
         >
           <span>{display}</span>
-          {peerActive && <span className="sheet-peer-tag" style={{ background: peerActive.color }} aria-label={peerActive.name + " 正在此处"}>{peerActive.name}</span>}
+          {peerActive && <span className="sheet-peer-tag" style={{ background: peerActive.color }} aria-label={peerActive.name + (peerActive.editing ? " 正在编辑" : " 正在此处")}>{peerActive.name}{peerActive.editing ? " 正在编辑" : ""}</span>}
         </div>
       )}
       {hasComment && <span className="sheet-comment-dot" aria-hidden="true" />}
@@ -610,11 +610,12 @@ function SheetEditor({ id }: { id: string }) {
     if (!ready || !pageId || !clientIdRef.current) return;
     const currentCell = cellName(selection.col, selection.row);
     const endCell = rangeEnd ? cellName(rangeEnd.col, rangeEnd.row) : null;
+    const isEditing = Boolean(editing?.cell);
     try {
       const response = await fetch("/api/sheets/" + id + "/presence", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clientId: clientIdRef.current, pageId, cell: currentCell, endCell }),
+        body: JSON.stringify({ clientId: clientIdRef.current, pageId, cell: currentCell, endCell, editing: isEditing }),
       });
       if (!response.ok) return;
       const data = await response.json().catch(() => ({})) as { presence?: PresenceEntry[]; selfUserId?: string };
@@ -630,7 +631,7 @@ function SheetEditor({ id }: { id: string }) {
     } catch {
       // 在线状态上报失败不影响编辑
     }
-  }, [id, ready, selection.col, selection.row, rangeEnd]);
+  }, [id, ready, selection.col, selection.row, rangeEnd, editing?.cell]);
 
   useEffect(() => {
     if (!ready) return;
@@ -807,7 +808,7 @@ function SheetEditor({ id }: { id: string }) {
   const inSelection = (col: number, row: number) => col >= bounds.minCol && col <= bounds.maxCol && row >= bounds.minRow && row <= bounds.maxRow;
   const otherPeers = useMemo(() => presence.filter((person) => person.userId !== selfUserId), [presence, selfUserId]);
   const peerMarks = useMemo(() => {
-    const marks: Record<string, { name: string; color: string; active: boolean }> = {};
+    const marks: Record<string, { name: string; color: string; active: boolean; editing: boolean }> = {};
     for (const person of presence) {
       if (person.userId === selfUserId || person.pageId !== activePageId) continue;
       const color = peerColor(person.userId);
@@ -818,10 +819,10 @@ function SheetEditor({ id }: { id: string }) {
       const minRow = Math.min(start.row, end?.row ?? start.row), maxRow = Math.max(start.row, end?.row ?? start.row);
       if ((maxCol - minCol + 1) * (maxRow - minRow + 1) <= 400) {
         for (let row = minRow; row <= maxRow; row += 1) {
-          for (let col = minCol; col <= maxCol; col += 1) marks[columnLabel(col - 1) + row] = { name: person.name, color, active: false };
+          for (let col = minCol; col <= maxCol; col += 1) marks[columnLabel(col - 1) + row] = { name: person.name, color, active: false, editing: false };
         }
       }
-      marks[person.cell] = { name: person.name, color, active: true };
+      marks[person.cell] = { name: person.name, color, active: true, editing: Boolean(person.editing) };
     }
     return marks;
   }, [presence, activePageId, selfUserId]);
@@ -2069,7 +2070,7 @@ function SheetEditor({ id }: { id: string }) {
                     readOnly={readOnly}
                     width={widthFor(col)}
                     hasComment={commentCells.has(cell)}
-                    peerActive={mark?.active ? { name: mark.name, color: mark.color } : undefined}
+                    peerActive={mark?.active ? { name: mark.name, color: mark.color, editing: mark.editing } : undefined}
                     peerOutline={mark && !mark.active ? mark.color : undefined}
                     onSelect={handleSelectCell}
                     onStartEdit={handleStartEditCell}
@@ -2135,7 +2136,7 @@ function SheetEditor({ id }: { id: string }) {
         onClose={() => setCommentsOpen(false)}
         onNotice={setNotice}
       />}
-      {versionsOpen && <SheetVersionsPanel id={id} canEdit={canEdit} onClose={() => setVersionsOpen(false)} onRestored={handleVersionRestored} onNotice={setNotice} />}
+      {versionsOpen && <SheetVersionsPanel id={id} canEdit={canEdit} canRestore={meta.role === "owner"} onClose={() => setVersionsOpen(false)} onRestored={handleVersionRestored} onNotice={setNotice} />}
     </Suspense>
     <ActionDialog spec={dialogSpec} onDone={() => setDialogSpec(null)} />
     {notice && <div className="sheet-notice" role="status"><AlertCircle size={16} /><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice("")}><X size={14} /></button></div>}

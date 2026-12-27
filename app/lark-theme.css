@@ -434,7 +434,7 @@ body .format-toolbar {
   border-bottom: 1px solid var(--lark-border-light) !important;
   padding: 6px 16px !important;
   gap: 2px !important;
-  top: 56px !important;
+  top: 0 !important;
   min-height: 44px !important;
   box-shadow: none !important;
   z-index: 18 !important;
@@ -531,6 +531,45 @@ body .comment-actions button { color: var(--lark-primary) !important; }
 body .doc-modal-overlay .doc-comments-list article.active { background: #f5f8ff !important; box-shadow: inset 2px 0 0 var(--lark-primary) !important; }
 
 body .document-statusbar { background: #fff !important; border-top: 1px solid var(--lark-border-light) !important; color: var(--lark-text-3) !important; }
+
+/* 新版功能区中的文字按钮不能被通用 32px 方形按钮规则压缩 */
+body .document-chrome .format-toolbar .ai-toolbar-button {
+  width: auto !important;
+  height: 36px !important;
+  min-width: max-content !important;
+  padding: 0 13px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  white-space: nowrap !important;
+  border: 1px solid #cbdcff !important;
+  border-radius: 8px !important;
+  background: #f2f6ff !important;
+  color: #245bdb !important;
+}
+body .document-chrome .format-toolbar .ai-toolbar-button small {
+  display: inline !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  font-size: 10.5px !important;
+  color: #7182a5 !important;
+}
+body .document-chrome .format-toolbar .ribbon-text-button {
+  width: auto !important;
+  height: 32px !important;
+  padding: 0 10px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
+  color: #505967 !important;
+  font-size: 12.5px !important;
+}
+body .document-chrome .format-toolbar .ribbon-text-button:hover:not(:disabled) {
+  background: #f1f4fa !important;
+  color: #3370ff !important;
+}
 body .document-notice { background: #fff !important; border: 1px solid var(--lark-border-light) !important; color: var(--lark-text) !important; border-radius: 8px !important; box-shadow: var(--lark-shadow-pop) !important; }
 body .document-warning { background: #fff8ee !important; border-color: #ffe1b8 !important; color: #8a5a00 !important; }
 body .document-opening { background: var(--lark-bg) !important; }

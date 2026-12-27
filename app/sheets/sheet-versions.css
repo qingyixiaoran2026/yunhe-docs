@@ -50,3 +50,10 @@
 .sheet-versions-empty svg{color:#c9cdd4}
 .sheet-versions-empty h3{margin:4px 0 0;font-size:14px;color:#1f2329;font-weight:500}
 .sheet-versions-empty p{margin:0;font-size:12px;line-height:1.7;color:#8f959e}
+.sheet-version-actions button.delete-version{color:#9a625a}
+.sheet-version-actions button.delete-version:hover{background:#fff0ee;color:#b44437}
+.sheet-version-delete-confirm{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:9px 10px;border-radius:6px;background:#fff5f3;border:1px solid #efc9c3;font-size:12px;color:#9e4c41}
+.sheet-version-delete-confirm>div{display:flex;justify-content:flex-end;gap:8px}
+.sheet-version-delete-confirm button{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:5px;border:1px solid #dee0e3;background:#fff;color:#646a73;font-size:12px}
+.sheet-version-delete-confirm button.danger{background:#b64b3e;border-color:#b64b3e;color:#fff}
+.sheet-version-delete-confirm button.ghost{border-color:transparent;background:transparent}

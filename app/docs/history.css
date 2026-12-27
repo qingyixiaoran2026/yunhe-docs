@@ -115,3 +115,15 @@
 .history-timeline input[type=range]{width:100%;accent-color:#3370ff;cursor:pointer}
 .history-timeline-scale{display:flex;justify-content:space-between;font-size:10px;color:#a4a9b2}
 .history-timeline small{font-size:10.5px;color:#979ca6;line-height:1.6}
+
+/* 历史版本管理：重命名与单条删除 */
+.history-item{padding-right:59px}
+.history-item-actions{position:absolute;top:7px;right:7px;display:flex;align-items:center;gap:1px}
+.history-item-actions .history-rename,.history-item-actions .history-delete{position:static;display:grid;place-items:center;width:23px;height:23px;border-radius:4px;color:#8d96a3;background:transparent}
+.history-item-actions .history-rename:hover{background:#e8edf5;color:#2f5fae}
+.history-item-actions .history-delete:hover{background:#fff0ee;color:#b7473b}
+.history-delete-confirm{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border:1px solid #ecc9c3;border-top:0;border-radius:0 0 8px 8px;background:#fff6f4;color:#9d4e43;font-size:10.5px;line-height:1.55}
+.history-delete-confirm>div{display:flex;justify-content:flex-end;gap:6px}
+.history-delete-confirm button{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;border-radius:5px;font-size:10.5px}
+.history-delete-confirm button.ghost{border:1px solid #dfe3e9;background:#fff;color:#67717f}
+.history-delete-confirm button.danger{background:#b74e41;color:#fff}

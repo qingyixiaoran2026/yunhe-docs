@@ -1,0 +1,1 @@
+ALTER TABLE sheet_presence ADD COLUMN editing INTEGER NOT NULL DEFAULT 0;

@@ -5,13 +5,28 @@ export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   email: text("email").notNull(),
+  username: text("username").notNull(),
+  searchableByUsername: integer("searchable_by_username", { mode: "boolean" }).notNull().default(true),
+  searchableByEmail: integer("searchable_by_email", { mode: "boolean" }).notNull().default(false),
+  searchableByName: integer("searchable_by_name", { mode: "boolean" }).notNull().default(false),
+  allowFriendRequests: integer("allow_friend_requests", { mode: "boolean" }).notNull().default(true),
+  emailVerifiedAt: text("email_verified_at"),
+  avatarStyle: text("avatar_style").notNull().default("blue"),
+  bio: text("bio").notNull().default(""),
+  avatarKey: text("avatar_key"),
+  avatarMime: text("avatar_mime"),
   activeWorkspaceId: text("active_workspace_id"),
   createdAt: text("created_at").notNull(),
-}, (t) => [uniqueIndex("users_email_lower_idx").on(sql`lower(${t.email})`)]);
+}, (t) => [
+  index("users_email_lookup_idx").on(sql`lower(${t.email})`),
+  uniqueIndex("users_username_lower_idx").on(sql`lower(${t.username})`),
+]);
 
 export const workspaces = sqliteTable("workspaces", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  colorStyle: text("color_style").notNull().default("blue"),
   createdAt: text("created_at").notNull(),
 });
 
@@ -169,6 +184,40 @@ export const userCredentials = sqliteTable("user_credentials", {
   createdAt: text("created_at").notNull(),
 });
 
+export const emailVerificationCodes = sqliteTable("email_verification_codes", {
+  email: text("email").primaryKey(),
+  codeHash: text("code_hash").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  sentAt: text("sent_at").notNull(),
+  expiresAt: text("expires_at").notNull(),
+});
+
+export const friendships = sqliteTable("friendships", {
+  id: text("id").primaryKey(),
+  requesterId: text("requester_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  addresseeId: text("addressee_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["pending", "accepted"] }).notNull().default("pending"),
+  createdAt: text("created_at").notNull(),
+  acceptedAt: text("accepted_at"),
+}, (t) => [
+  uniqueIndex("friendships_pair_idx").on(t.requesterId, t.addresseeId),
+  index("friendships_addressee_idx").on(t.addresseeId, t.status),
+]);
+
+export const directMessages = sqliteTable("direct_messages", {
+  id: text("id").primaryKey(),
+  senderId: text("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  receiverId: text("receiver_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  createdAt: text("created_at").notNull(),
+  readAt: text("read_at"),
+  actionLabel: text("action_label"),
+  actionUrl: text("action_url"),
+}, (t) => [
+  index("direct_messages_receiver_idx").on(t.receiverId, t.readAt, t.createdAt),
+  index("direct_messages_pair_idx").on(t.senderId, t.receiverId, t.createdAt),
+]);
+
 export const sessions = sqliteTable("sessions", {
   tokenHash: text("token_hash").primaryKey(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -223,6 +272,7 @@ export const sheetPresence = sqliteTable("sheet_presence", {
   pageId: text("page_id").notNull(),
   cell: text("cell").notNull(),
   endCell: text("end_cell"),
+  editing: integer("editing").notNull().default(0),
 }, t => [primaryKey({ columns: [t.fileId, t.userId, t.clientId] }), index("sheet_presence_seen_idx").on(t.fileId, t.lastSeen)]);
 
 // 表格版本快照：保存整张表（所有工作表、单元格、合并区域与规则配置）的完整 JSON。

@@ -42,6 +42,14 @@ export const MIGRATION_PROBES = {
   "0029_share_notifications_link.sql": { kind: "column", table: "notifications", column: "link" },
   "0030_ai_enhancements.sql": { kind: "table", name: "ai_usage" },
   "0031_audit_search_2fa_sso.sql": { kind: "table", name: "security_events" },
+  "0032_user_profile.sql": { kind: "column", table: "users", column: "avatar_style" },
+  "0033_email_verification.sql": { kind: "column", table: "users", column: "email_verified_at" },
+  "0034_user_avatar.sql": { kind: "column", table: "users", column: "avatar_key" },
+  "0035_sheet_editing_lease.sql": { kind: "column", table: "sheet_presence", column: "editing" },
+  "0036_friends_and_messages.sql": { kind: "table", name: "friendships" },
+  "0037_usernames_and_privacy.sql": { kind: "column", table: "users", column: "username" },
+  "0038_assistant_and_welcome.sql": { kind: "column", table: "direct_messages", column: "action_url" },
+  "0039_space_profiles_and_notice.sql": { kind: "column", table: "workspaces", column: "color_style" },
 };
 
 export const ENSURE_MIGRATIONS_TABLE_SQL =

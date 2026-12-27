@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { api, body, context, getFile, HttpError, json, mutation, writable } from "@/app/server/store";
-import { assertCellInsideSheet, optionalBaseRev, SHEET_MIME, validCell, validClientId, validSheetValue, type SheetRow } from "@/app/server/sheets";
+import { assertCellInsideSheet, assertCellsUnlocked, optionalBaseRev, SHEET_MIME, validCell, validClientId, validSheetValue, type SheetRow } from "@/app/server/sheets";
 import { ensurePages, pageCellKey, pageFromQuery, requirePage } from "@/app/server/sheet-pages";
 import { parseValidationRules, validationErrorForCell } from "@/app/sheets/sheet-rules";
 import { notifyRealtime } from "@/worker/realtime";
@@ -32,6 +32,7 @@ export async function PUT(request: Request, route: CellParams) {
     const clientId = validClientId(input.clientId);
     const baseRev = optionalBaseRev(input.baseRev);
     const key = pageCellKey(id, page.id, cell);
+    await assertCellsUnlocked(ctx.db, id, page.id, [cell], ctx.user.id);
     const existing = await ctx.db
       .prepare("SELECT value, updated_at AS updatedAt, rev FROM sheet_cells WHERE file_id = ? AND cell = ?")
       .bind(id, key)

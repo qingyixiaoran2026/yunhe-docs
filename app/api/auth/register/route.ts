@@ -1,9 +1,21 @@
 import { api, body, HttpError, mutation, requireDb } from "@/app/server/store";
 import { hashPassword, validatePassword } from "@/app/server/password";
 import { createSession, pruneSessions } from "@/app/server/session";
-import { clearMockAuthCookie, displayName, jsonWithCookies, normalizeEmail } from "@/app/server/auth";
+import {
+  clearMockAuthCookie,
+  displayName,
+  jsonWithCookies,
+  normalizeEmail,
+  normalizeUsername,
+} from "@/app/server/auth";
 import { isSecureRequest } from "@/app/server/auth-guard";
 import { clientIp, enforceRateLimit } from "@/app/server/rate-limit";
+import {
+  emailDeliveryConfigured,
+  issueEmailVerificationCode,
+  verifyTurnstile,
+} from "@/app/server/email-verification";
+import { sendWelcomeMessage } from "@/app/server/assistant";
 
 export const dynamic = "force-dynamic";
 
@@ -18,33 +30,102 @@ export async function POST(request: Request) {
       message: "注册请求过于频繁，请稍后再试。",
     });
     const input = await body(request);
+    await verifyTurnstile(request, input.turnstileToken);
     const email = normalizeEmail(input.email);
+    // 未配置真实发件服务的本地集成脚本可以省略账号名；启用邮箱验证后注册必须明确填写。
+    const username =
+      input.username === undefined && !emailDeliveryConfigured()
+        ? "local_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10)
+        : normalizeUsername(input.username);
     let password: string;
-    try { password = validatePassword(input.password); }
-    catch (error) { throw new HttpError(400, error instanceof Error ? error.message : "密码无效。"); }
-    const name = displayName(input.name, email);
+    try {
+      password = validatePassword(input.password);
+    } catch (error) {
+      throw new HttpError(
+        400,
+        error instanceof Error ? error.message : "密码无效。"
+      );
+    }
+    const name = displayName(input.name, username + "@local");
     const now = new Date().toISOString();
 
-    const existing = await db.prepare("SELECT id FROM users WHERE lower(email) = ? LIMIT 1")
-      .bind(email).first<{ id: string }>();
-    if (existing) throw new HttpError(409, "这个邮箱已经注册过了，请直接登录。");
+    const existing = await db
+      .prepare("SELECT id FROM users WHERE lower(username) = ? LIMIT 1")
+      .bind(username)
+      .first<{ id: string }>();
+    if (existing)
+      throw new HttpError(409, "这个账号名已经被使用了，请换一个账号。");
 
     const userId = crypto.randomUUID();
     const { salt, hash } = await hashPassword(password);
+    let created = false;
     try {
       await db.batch([
-        db.prepare("INSERT INTO users (id, name, email, active_workspace_id, created_at) VALUES (?, ?, ?, NULL, ?)").bind(userId, name, email, now),
-        db.prepare("INSERT INTO user_credentials (user_id, password_hash, salt, created_at) VALUES (?, ?, ?, ?)").bind(userId, hash, salt, now),
+        db
+          .prepare(
+            "INSERT INTO users (id, name, email, username, active_workspace_id, created_at) VALUES (?, ?, ?, ?, NULL, ?)"
+          )
+          .bind(userId, name, email, username, now),
+        db
+          .prepare(
+            "INSERT INTO user_credentials (user_id, password_hash, salt, created_at) VALUES (?, ?, ?, ?)"
+          )
+          .bind(userId, hash, salt, now),
       ]);
+      created = true;
     } catch (error) {
-      if (error instanceof Error && /UNIQUE constraint failed.*users|users_email_lower_idx/i.test(error.message)) {
-        throw new HttpError(409, "这个邮箱已经注册过了，请直接登录。");
+      if (
+        error instanceof Error &&
+        /UNIQUE constraint failed.*users|users_username_lower_idx/i.test(
+          error.message
+        )
+      ) {
+        throw new HttpError(409, "这个账号名已经被使用了，请换一个账号。");
       }
       throw error;
     }
 
+    if (emailDeliveryConfigured()) {
+      try {
+        await issueEmailVerificationCode(db, email, { force: true });
+      } catch (error) {
+        if (created) {
+          await db
+            .batch([
+              db
+                .prepare("DELETE FROM user_credentials WHERE user_id = ?")
+                .bind(userId),
+              db.prepare("DELETE FROM users WHERE id = ?").bind(userId),
+            ])
+            .catch(() => undefined);
+        }
+        throw error;
+      }
+      await sendWelcomeMessage(db, userId, name).catch((error) =>
+        console.error(
+          "welcome message failed",
+          error instanceof Error ? error.message : "unknown"
+        )
+      );
+      return jsonWithCookies(
+        { verificationRequired: true, email, userId },
+        201,
+        [clearMockAuthCookie()]
+      );
+    }
+
     await pruneSessions(db);
+    await sendWelcomeMessage(db, userId, name).catch((error) =>
+      console.error(
+        "welcome message failed",
+        error instanceof Error ? error.message : "unknown"
+      )
+    );
     const session = await createSession(db, userId, isSecureRequest(request));
-    return jsonWithCookies({ user: { id: userId, name, email } }, 201, [session.cookie, clearMockAuthCookie()]);
+    return jsonWithCookies(
+      { user: { id: userId, name, email, username } },
+      201,
+      [session.cookie, clearMockAuthCookie()]
+    );
   });
 }

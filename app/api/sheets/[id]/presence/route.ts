@@ -29,13 +29,14 @@ export async function POST(request: Request, route: RouteParams) {
       assertCellInsideSheet(endCell, page.cols, page.rows);
     }
     const now = new Date().toISOString();
+    const editing = input.editing === true ? 1 : 0;
     await ctx.db.batch([
       ctx.db.prepare("DELETE FROM sheet_presence WHERE file_id = ? AND last_seen < ?").bind(id, presenceCutoff()),
       ctx.db
         .prepare(
-          "INSERT INTO sheet_presence (file_id, user_id, client_id, last_seen, page_id, cell, end_cell) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(file_id, user_id, client_id) DO UPDATE SET last_seen = excluded.last_seen, page_id = excluded.page_id, cell = excluded.cell, end_cell = excluded.end_cell",
+          "INSERT INTO sheet_presence (file_id, user_id, client_id, last_seen, page_id, cell, end_cell, editing) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(file_id, user_id, client_id) DO UPDATE SET last_seen = excluded.last_seen, page_id = excluded.page_id, cell = excluded.cell, end_cell = excluded.end_cell, editing = excluded.editing",
         )
-        .bind(id, ctx.user.id, clientId, now, page.id, cell, endCell),
+        .bind(id, ctx.user.id, clientId, now, page.id, cell, endCell, editing),
     ]);
     const presence = await sheetPresence(ctx, id);
     await notifyRealtime(env.REALTIME, id, { type: "presence", pageId: page.id, presence });

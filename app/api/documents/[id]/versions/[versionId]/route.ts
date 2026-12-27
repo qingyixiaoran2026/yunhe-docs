@@ -1,4 +1,4 @@
-import { api, body, HttpError, json, mutation, writable } from "@/app/server/store";
+import { api, body, HttpError, json, mutation, owner, writable } from "@/app/server/store";
 import { documentContext } from "@/app/server/documents";
 
 export const dynamic = "force-dynamic";
@@ -41,5 +41,18 @@ export async function PATCH(request: Request, route: VersionRoute) {
     const result = await ctx.db.prepare("UPDATE document_versions SET label = ? WHERE id = ? AND file_id = ?").bind(label, versionId, id).run();
     if (!result.meta.changes) throw new HttpError(404, "这个历史版本不存在或已被清理。");
     return json({ version: { id: versionId, label } });
+  });
+}
+
+export async function DELETE(request: Request, route: VersionRoute) {
+  return api(async () => {
+    mutation(request);
+    const { id, versionId } = await route.params;
+    if (!VERSION_ID.test(versionId)) throw new HttpError(400, "版本标识无效。");
+    const { ctx } = await documentContext(id);
+    owner(ctx);
+    const result = await ctx.db.prepare("DELETE FROM document_versions WHERE id = ? AND file_id = ?").bind(versionId, id).run();
+    if (!result.meta.changes) throw new HttpError(404, "这个历史版本不存在或已被删除。");
+    return json({ ok: true });
   });
 }

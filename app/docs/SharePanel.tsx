@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Check, FileText, Link2, LoaderCircle, LockKeyhole, Trash2, Users, X } from "lucide-react";
+import { Check, Copy, FileText, Link2, LoaderCircle, LockKeyhole, MessageCircle, QrCode, Share2, Trash2, Users, X } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { apiRequest } from "./document-sync";
 import { useDialogTrap } from "../useDialogTrap";
 import "./share.css";
@@ -37,6 +38,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessError, setAccessError] = useState("");
   const [busyAccess, setBusyAccess] = useState("");
+  const [qrOpen, setQrOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -110,14 +112,29 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
     }
   }
 
-  async function copy() {
+  async function copy(url = createdUrl || window.location.href) {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       onNotice("请手动选中并复制链接");
     }
+  }
+
+  async function systemShare(target = "微信或 QQ") {
+    const url = createdUrl || link;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: name, text: "与你分享云合文档《" + name + "》", url });
+        return;
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+      }
+    }
+    await copy(url);
+    setQrOpen(true);
+    onNotice("已复制链接并打开二维码。电脑端可直接扫码，手机端可粘贴到" + target + "。");
   }
 
   async function createShareLink() {
@@ -142,9 +159,9 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
       setCreatedUrl(url);
       try {
         await navigator.clipboard.writeText(url);
-        onNotice("公开只读链接已创建并复制。");
+        onNotice("分享链接已创建并复制。");
       } catch {
-        onNotice("公开只读链接已创建，请手动复制。");
+        onNotice("分享链接已创建，请手动复制。");
       }
     } catch (cause) {
       onNotice(cause instanceof Error ? cause.message : "公开链接创建失败");
@@ -220,15 +237,46 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
         </div>
         <p>
           <Users size={17} />
-          当前工作空间成员可按已有权限访问
+          {createdUrl ? "外部分享链接已准备好，可直接复制、扫码或调用系统分享" : "当前页面链接可供工作空间成员访问；生成外部分享链接后可发给站外成员"}
         </p>
-        <div className="share-link">
-          <input aria-label="文档分享链接" readOnly value={link} onFocus={(event) => event.target.select()} />
-          <button onClick={() => void copy()}>
-            {copied ? <Check size={15} /> : null}
-            {copied ? "已复制" : "复制链接"}
-          </button>
-        </div>
+        <section className="share-quick" aria-label="快速分享">
+          <div className="share-link">
+            <input aria-label="文档分享链接" readOnly value={createdUrl || link} onFocus={(event) => event.target.select()} />
+            <button type="button" onClick={() => void copy()}>
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? "已复制" : "复制链接"}
+            </button>
+          </div>
+          <div className="share-channels">
+            <button type="button" className="channel-wechat" onClick={() => void systemShare("微信")}>
+              <span className="share-channel-icon wechat"><MessageCircle size={18} /></span>
+              <span><strong>微信</strong><small>手机分享 / 电脑扫码</small></span>
+            </button>
+            <button type="button" className="channel-qq" onClick={() => void systemShare("QQ")}>
+              <span className="share-channel-icon qq"><MessageCircle size={18} /></span>
+              <span><strong>QQ</strong><small>手机分享 / 复制链接</small></span>
+            </button>
+            <button type="button" className="channel-qr" onClick={() => setQrOpen((value) => !value)} aria-expanded={qrOpen}>
+              <span className="share-channel-icon qr"><QrCode size={18} /></span>
+              <span><strong>二维码</strong><small>手机扫码打开</small></span>
+            </button>
+            <button type="button" className="channel-copy" onClick={() => void copy()}>
+              <span className="share-channel-icon social"><Share2 size={18} /></span>
+              <span><strong>复制链接</strong><small>{copied ? "已复制到剪贴板" : "粘贴到任意聊天"}</small></span>
+            </button>
+          </div>
+          {qrOpen && (
+            <div className="share-qr-card">
+              <QRCodeSVG value={createdUrl || link} size={168} level="M" bgColor="#ffffff" fgColor="#1f2329" />
+              <div>
+                <strong>手机扫码打开</strong>
+                <small>{createdUrl ? "用微信、QQ 或手机相机扫描二维码。" : "当前是工作空间内部链接，生成外部分享链接后再发给站外成员。"}</small>
+                <button type="button" onClick={() => void copy()}><Copy size={14} />复制当前链接</button>
+              </div>
+            </div>
+          )}
+          <p className="share-channel-note">电脑浏览器通常不能直接唤起微信或 QQ；手机端会调用系统分享面板，电脑端可使用二维码或复制链接。真正的小程序卡片需要单独注册微信小程序并提供 AppID。</p>
+        </section>
 
         <section className="share-members" aria-label="成员权限">
           <header>

@@ -37,12 +37,18 @@ export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { ed
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
   const [aiDisabled, setAiDisabled] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [aiModel, setAiModel] = useState("");
+  const [canConfigure, setCanConfigure] = useState(false);
 
   useEffect(() => {
     let active = true;
     apiRequest<{ disabled: boolean }>(`/api/files/${id}/ai`)
       .then((result) => { if (active) setAiDisabled(Boolean(result.disabled)); })
       .catch(() => { /* 读取开关失败不阻塞面板使用 */ });
+    apiRequest<{ configured: boolean; model: string; canManage: boolean }>("/api/ai/settings")
+      .then((result) => { if (active) { setConfigured(Boolean(result.configured)); setAiModel(result.model || ""); setCanConfigure(Boolean(result.canManage)); } })
+      .catch(() => { if (active) setConfigured(false); });
     return () => { active = false; };
   }, [id]);
 
@@ -127,6 +133,8 @@ export default function AiPanel({ editor, id, canEdit, onClose, onNotice }: { ed
         </div>
       </header>
       {aiDisabled && <p className="ai-panel-disabled" role="status">此文档已关闭 AI 助手，开启后才能生成。</p>}
+      {configured === false && <div className="ai-panel-setup" role="status"><strong>当前工作空间还没有配置 AI 服务</strong><span>{canConfigure ? "请先到 AI 设置选择服务商并填写 API Key。" : "请联系空间管理员配置。DeepSeek、通义千问和 OpenAI 均可接入。"}</span>{canConfigure && <a href="/settings/ai" target="_blank" rel="noreferrer">现在配置</a>}</div>}
+      {configured === true && <p className="ai-panel-ready"><Sparkles size={13}/>已连接 {aiModel || "AI 模型"}。按下面 4 步使用：选任务 → 选中文字 → 生成 → 替换、插入或复制。</p>}
       <div className="ai-panel-tasks" role="tablist" aria-label="AI 任务">
         {([["polish", "润色选中文字"], ["translate", "翻译选中文字"], ["summarize", "总结全文"]] as const).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={task === value} className={task === value ? "active" : ""} onClick={() => { setTask(value); setResult(""); setError(""); }}>{label}</button>

@@ -3,223 +3,2958 @@ import "./home.css";
 import "./file-preview.css";
 import FilePreview from "./FilePreview";
 import NotificationBell from "./NotificationBell";
-import {useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {ArrowDownToLine,ArrowRight,CalendarDays,Check,CheckCheck,ChevronDown,ChevronRight,CircleHelp,Clock3,Cloud,CloudUpload,Copy,FileArchive,FileImage,FileText,FileUp,Folder,FolderClosed,FolderOpen,FolderPlus,Grid2X2,HardDrive,LayoutGrid,Link2,List,LoaderCircle,LogOut,Menu,MessageSquare,MoreHorizontal,Plus,RefreshCw,RotateCcw,Search,Send,Settings,ShieldCheck,Sparkles,Star,Table,Target,Trash2,Upload,UserPlus,Users,Video,X} from "lucide-react";
-type FileItem={id:string;name:string;kind:"folder"|"file";mime:string;size:number;parentId:string|null;updatedAt:string;createdAt:string;ownerName:string;ownerId:string;starred:boolean;trashed:boolean;version:number};
-type Member={id:string;name:string;email:string;role:string};
-type State={user:{id:string;name:string;email:string};workspace:{id:string;name:string;role:string};workspaces:{id:string;name:string;role:string}[];files:FileItem[];members:Member[];activities:{id:string;actor:string;action:string;target:string;createdAt:string}[];storageBytes:number};
-type Comment={id:string;body:string;authorName:string;createdAt:string};
-type Dialog={kind:"folder"|"team"|"help"|"workspace"|"document"|"sheet"}|{kind:"rename"|"detail";file:FileItem}|{kind:"trash-confirm";mode:"all"|"selected";count:number;ids?:string[]}|{kind:"move";ids:string[]}|null;
-type Nav="all"|"recent"|"starred"|"shared"|"trash";
-const navs=[{id:"all",label:"全部文件",icon:FolderClosed},{id:"recent",label:"最近使用",icon:Clock3},{id:"starred",label:"星标文件",icon:Star},{id:"shared",label:"与我共享",icon:Users},{id:"trash",label:"回收站",icon:Trash2}] as const;
-const types=[{id:"all",label:"全部",icon:LayoutGrid},{id:"document",label:"文档",icon:FileText},{id:"sheet",label:"表格",icon:Table},{id:"image",label:"图片",icon:FileImage},{id:"video",label:"视频",icon:Video},{id:"other",label:"其他",icon:FileArchive}];
-function bytes(n:number){if(!n)return "0 B";const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),3);return (n/1024**i).toFixed(i?1:0)+" "+["B","KB","MB","GB"][i];}
-function date(v:string){const d=new Date(v);return Number.isNaN(d.getTime())?"刚刚":d.toLocaleDateString("zh-CN",{month:"2-digit",day:"2-digit"}).replace("/","月")+"日";}
-function ago(v:string){const m=Math.max(0,Math.floor((Date.now()-new Date(v).getTime())/60000));return m<1?"刚刚":m<60?m+" 分钟前":m<1440?Math.floor(m/60)+" 小时前":date(v);}
-const onlineDocument=(f:FileItem)=>f.mime==="application/vnd.yunhe.document";
-const onlineSheet=(f:FileItem)=>f.mime==="application/vnd.yunhe.sheet";
-function kind(f:FileItem){if(f.kind==="folder")return "folder";if(onlineSheet(f))return "sheet";if(onlineDocument(f))return "document";if(f.mime?.startsWith("image/"))return "image";if(f.mime?.startsWith("video/"))return "video";if(/pdf|text|document|spreadsheet|presentation|json/.test(f.mime||"")||/\.(md|txt|pdf|docx?|xlsx?|pptx?|csv)$/i.test(f.name))return "document";return "other";}
-function folderPath(file:FileItem,all:FileItem[]){const names=[file.name],seen=new Set([file.id]);let current=all.find(item=>item.id===file.parentId);while(current&&!seen.has(current.id)){seen.add(current.id);names.unshift(current.name);current=all.find(item=>item.id===current!.parentId);}return names.join(" / ");}
-function FileIcon({file,large=false}:{file:FileItem;large?:boolean}){const k=kind(file),Icon=k==="folder"?Folder:k==="image"?FileImage:k==="video"?Video:k==="sheet"?Table:k==="document"?FileText:FileArchive;return <span className={"file-icon "+k+(large?" large":"")}><Icon size={large?30:21} strokeWidth={1.65}/></span>;}
-function Avatar({name,tiny=false,index=0}:{name:string;tiny?:boolean;index?:number}){return <span className={"avatar "+(tiny?"tiny ":"")+"color-"+index%4} title={name}>{(name||"云").slice(0,1).toUpperCase()}</span>;}
-export default function Home(){
-const[data,setData]=useState<State|null>(null),[auth,setAuth]=useState(false),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false);
-const[nav,setNav]=useState<Nav>("all"),[parent,setParent]=useState<string|null>(null),[query,setQuery]=useState(""),[filter,setFilter]=useState("all"),[sort,setSort]=useState("updated"),[view,setView]=useState("list");
-const[dialog,setDialog]=useState<Dialog>(null),[name,setName]=useState(""),[busy,setBusy]=useState(false),[toast,setToast]=useState<{text:string;error?:boolean}|null>(null),[drag,setDrag]=useState(false),[menu,setMenu]=useState<string|null>(null),[selected,setSelected]=useState<string[]>([]),[mobile,setMobile]=useState(false);
-const[comments,setComments]=useState<Comment[]>([]),[comment,setComment]=useState(""),[inviteRole,setInviteRole]=useState("editor"),[inviteLink,setInviteLink]=useState(""),[copied,setCopied]=useState(false),[synced,setSynced]=useState<Date|null>(null);
-const welcome=true;
-const[template,setTemplate]=useState<"blank"|"meeting"|"plan"|"weekly"|"okr"|"review">("blank");
-const[preview,setPreview]=useState<FileItem|null>(null);
-const[uploadProgress,setUploadProgress]=useState<{done:number;total:number;name:string}|null>(null);
-const[connection,setConnection]=useState<"connecting"|"connected"|"disconnected">("connecting");
-const[loggingOut,setLoggingOut]=useState(false);
-const requestVersion=useRef(0),switchingRef=useRef(false),activeLoad=useRef<AbortController|null>(null);
-const dragDepth=useRef(0);
-const uploadRef=useRef<HTMLInputElement>(null),searchRef=useRef<HTMLInputElement>(null),modalRef=useRef<HTMLDivElement>(null);
-const canEdit=!!data&&data.workspace.role!=="viewer",owner=data?.workspace.role==="owner";
-const notify=useCallback((text:string,error=false)=>setToast({text,error}),[]);
-const closePreview=useCallback(()=>setPreview(null),[]);
-const load=useCallback(async(silent=false,poll=false)=>{
-  // A polling tick must never invalidate a slow request. User actions may
-  // replace it so a mutation is followed by a fresh read of server state.
-  if(switchingRef.current||(poll&&activeLoad.current))return;
-  activeLoad.current?.abort();
-  const controller=new AbortController();
-  activeLoad.current=controller;
-  const version=++requestVersion.current;
-  let timedOut=false;
-  const timeout=setTimeout(()=>{timedOut=true;controller.abort();},15000);
-  if(!silent)setRefreshing(true);
-  try{
-    const res=await fetch("/api/state",{cache:"no-store",signal:controller.signal});
-    if(version!==requestVersion.current)return;
-    if(res.status===401){setData(null);setSynced(null);setAuth(true);setConnection("disconnected");return;}
-    const body=await res.json() as State & {error?:string};
-    if(version!==requestVersion.current)return;
-    if(!res.ok)throw Error(body.error||"暂时无法加载文件，请重试");
-    setData(body);setAuth(false);setSynced(new Date());setConnection("connected");
-  }catch(e){
-    if(version!==requestVersion.current)return;
-    setConnection("disconnected");
-    if(!silent)notify(timedOut?"连接超时，请重试":e instanceof Error?e.message:"连接失败",true);
-  }finally{
-    clearTimeout(timeout);
-    if(activeLoad.current===controller)activeLoad.current=null;
-    if(version===requestVersion.current){setLoading(false);setRefreshing(false);}
-  }
-},[notify]);
-useEffect(()=>{const versionRef=requestVersion;queueMicrotask(()=>void load());const timer=setInterval(()=>void load(true,true),12000);return()=>{clearInterval(timer);versionRef.current++;activeLoad.current?.abort();activeLoad.current=null;};},[load]);
-useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(null),4500);return()=>clearTimeout(t);},[toast]);
-useEffect(()=>{const close=()=>setMenu(null);const key=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key==="k"){e.preventDefault();searchRef.current?.focus();}};window.addEventListener("click",close);window.addEventListener("keydown",key);return()=>{window.removeEventListener("click",close);window.removeEventListener("keydown",key);};},[]);
-useEffect(()=>{const reset=()=>{dragDepth.current=0;setDrag(false);};window.addEventListener("dragend",reset);window.addEventListener("blur",reset);return()=>{window.removeEventListener("dragend",reset);window.removeEventListener("blur",reset);};},[]);
-const hasData=!!data;
-useEffect(()=>{if(!hasData)return;const params=new URLSearchParams(window.location.search);const fileParam=params.get("file");if(fileParam&&data){const target=data.files.find(f=>f.id===fileParam);if(target){window.history.replaceState({},"",window.location.pathname);queueMicrotask(()=>{setComments([]);setComment("");setDialog({kind:"detail",file:target});});}}const token=params.get("invite");if(!token)return;window.history.replaceState({},"",window.location.pathname);fetch("/api/join",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})}).then(async res=>{const b=await res.json() as {error?:string};if(!res.ok)throw Error(b.error||"无法加入工作空间");notify("已加入团队工作空间");await load();}).catch(e=>notify(e.message,true));},[hasData,data,load,notify]);
-const dialogKind=dialog?.kind;
-useEffect(()=>{if(!dialogKind)return;const previous=document.activeElement as HTMLElement;const t=setTimeout(()=>modalRef.current?.querySelector<HTMLElement>("input,button,textarea,select")?.focus(),40);const key=(e:KeyboardEvent)=>{if(e.key==="Escape")setDialog(null);if(e.key==="Tab"){const els=modalRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]),input,textarea,select,a[href]');if(!els?.length)return;const first=els[0],last=els[els.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};document.addEventListener("keydown",key);return()=>{clearTimeout(t);document.removeEventListener("keydown",key);previous?.focus();};},[dialogKind]);
-useEffect(()=>{if(dialog?.kind!=="detail")return;let active=true;fetch("/api/files/"+dialog.file.id+"/comments").then(async r=>{const b=await r.json() as {error?:string;comments?:Comment[]};if(!r.ok)throw Error(b.error||"评论加载失败");if(active)setComments(Array.isArray(b)?b:b.comments||[]);}).catch(e=>{if(active)notify(e.message,true);});return()=>{active=false;};},[dialog,notify]);
-async function mutate(url:string,method:string,body?:unknown){const r=await fetch(url,{method,headers:body instanceof FormData?undefined:{"Content-Type":"application/json"},body:body instanceof FormData?body:body===undefined?undefined:JSON.stringify(body)});const b=await r.json().catch(()=>({})) as {error?:string;token:string;id:string};if(r.status===401)setAuth(true);if(!r.ok)throw Error(b.error||"操作失败，请重试");return b;}
-async function patch(file:FileItem,body:object,message?:string){try{await mutate("/api/files/"+file.id,"PATCH",body);await load(true);if(message)notify(message);}catch(e){notify(e instanceof Error?e.message:"操作失败",true);}}
-function goLogin(){window.location.assign("/login?return_to="+encodeURIComponent(window.location.pathname+window.location.search));}
-function login(){if(auth){goLogin();return true;}return false;}
-async function logout(){if(loggingOut)return;setLoggingOut(true);try{await fetch("/api/auth/logout",{method:"POST",headers:{"Content-Type":"application/json"}});}catch{/* 即使请求失败也刷新，让界面回到真实会话状态 */}window.location.reload();}
-async function switchWorkspace(id:string){if(busy)return;if(id===data?.workspace.id){setDialog(null);return;}setBusy(true);switchingRef.current=true;requestVersion.current++;activeLoad.current?.abort();activeLoad.current=null;setRefreshing(false);try{await mutate("/api/workspaces","PATCH",{id});setDialog(null);setParent(null);setNav("all");setSelected([]);setMenu(null);setQuery("");setFilter("all");setComments([]);setComment("");setInviteLink("");setCopied(false);setMobile(false);setData(null);setSynced(null);setConnection("connecting");setLoading(true);switchingRef.current=false;await load();notify("已切换工作空间");}catch(e){notify(e instanceof Error?e.message:"切换失败",true);}finally{switchingRef.current=false;setBusy(false);}}
-function team(){if(!login())setDialog({kind:"team"});}
-function create(){if(login()||!canEdit)return;setName("");setDialog({kind:"folder"});}
-function createDocument(nextTemplate:"blank"|"meeting"|"plan"|"weekly"|"okr"|"review"="blank"){if(login()||!canEdit)return;setTemplate(nextTemplate);setName(nextTemplate==="meeting"?"会议纪要":nextTemplate==="plan"?"项目计划":nextTemplate==="weekly"?"本周周报":nextTemplate==="okr"?"OKR 目标":nextTemplate==="review"?"项目复盘":"未命名文档");setDialog({kind:"document"});}
-function createSheet(){if(login()||!canEdit)return;setName("未命名表格");setDialog({kind:"sheet"});}
-function navigate(n:Nav){setNav(n);setParent(null);setSelected([]);setQuery("");setFilter("all");setMobile(false);}
-function openDetail(file:FileItem){setComments([]);setComment("");setDialog({kind:"detail",file});}
-function open(file:FileItem){if(!file.trashed&&onlineDocument(file)){window.location.assign("/docs/"+file.id);return;}if(!file.trashed&&onlineSheet(file)){window.location.assign("/sheets/"+file.id);return;}if(!file.trashed&&file.kind==="folder"){setParent(file.id);setNav("all");setSelected([]);setQuery("");}else if(!file.trashed&&file.kind==="file"){setMenu(null);setPreview(file);}else openDetail(file);}
-async function upload(files:FileList|File[]){if(login()||!canEdit||!files.length)return;if(busy){notify("正在处理其他操作，请稍后再上传",true);return;}const all=Array.from(files),MAX=20*1024*1024,valid=all.filter(file=>file.size<=MAX),rejected=all.length-valid.length;if(rejected)notify("有 "+rejected+" 个文件超过 20 MB，单个文件不能超过 20 MB",true);if(!valid.length){if(uploadRef.current)uploadRef.current.value="";return;}setBusy(true);setUploadProgress({done:0,total:valid.length,name:valid[0].name});let done=0;try{for(const file of valid){setUploadProgress({done,total:valid.length,name:file.name});const form=new FormData();form.append("file",file);if(parent)form.append("parentId",parent);await mutate("/api/files","POST",form);done++;setUploadProgress({done,total:valid.length,name:file.name});}notify("已上传 "+done+" 个文件"+(rejected?"，另有 "+rejected+" 个文件超过 20 MB 未上传":""));}catch(e){notify((done?"已上传 "+done+" 个文件；":"")+(e instanceof Error?e.message:"上传失败")+(rejected?"；另有 "+rejected+" 个文件超过 20 MB":""),true);}finally{setBusy(false);setUploadProgress(null);await load(true);if(uploadRef.current)uploadRef.current.value="";}}
-async function saveName(e:React.FormEvent){e.preventDefault();if(!name.trim()||busy)return;setBusy(true);try{if(dialog?.kind==="document"){const created=await mutate("/api/documents","POST",{name:name.trim(),parentId:parent,template});window.location.assign("/docs/"+created.id);return;}if(dialog?.kind==="sheet"){const created=await mutate("/api/sheets","POST",{name:name.trim(),parentId:parent});window.location.assign("/sheets/"+created.id);return;}if(dialog?.kind==="folder")await mutate("/api/files","POST",{kind:"folder",name:name.trim(),parentId:parent});else if(dialog?.kind==="rename")await mutate("/api/files/"+dialog.file.id,"PATCH",{name:name.trim()});setDialog(null);await load(true);notify(dialog?.kind==="folder"?"文件夹已创建":"名称已更新");}catch(e){notify(e instanceof Error?e.message:"操作失败",true);}finally{setBusy(false);}}
-async function createInvite(){setBusy(true);try{const b=await mutate("/api/invites","POST",{role:inviteRole});setInviteLink(window.location.origin+"/?invite="+b.token);}catch(e){notify(e instanceof Error?e.message:"邀请失败",true);}finally{setBusy(false);}}
-async function copy(){try{await navigator.clipboard.writeText(inviteLink);setCopied(true);setTimeout(()=>setCopied(false),2500);}catch{notify("请手动选中并复制邀请链接",true);}}
-async function sendComment(e:React.FormEvent){e.preventDefault();if(!comment.trim()||dialog?.kind!=="detail")return;setBusy(true);try{await mutate("/api/files/"+dialog.file.id+"/comments","POST",{body:comment.trim()});const r=await fetch("/api/files/"+dialog.file.id+"/comments"),b=await r.json() as {comments?:Comment[]};setComments(Array.isArray(b)?b:b.comments||[]);setComment("");await load(true);}catch(e){notify(e instanceof Error?e.message:"发送失败",true);}finally{setBusy(false);}}
-async function bulk(){setBusy(true);try{for(const id of selected)await mutate("/api/files/"+id,"PATCH",{trashed:nav!=="trash"});notify(nav==="trash"?"已恢复所选文件":"已移至回收站");setSelected([]);await load(true);}catch(e){notify(e instanceof Error?e.message:"操作失败",true);}finally{setBusy(false);}}
-async function purgeAll(){
-  if(busy||!data)return;
-  const trashed=(data.files||[]).filter(f=>f.trashed);
-  if(!trashed.length){notify("回收站已经是空的");return;}
-  const roots=trashed.filter(f=>!f.parentId||!trashed.some(p=>p.id===f.parentId));
-  setBusy(true);
-  const removed:string[]=[];
-  let firstError="";
-  try{
-    for(const file of roots){
-      try{await mutate("/api/files/"+file.id,"DELETE");removed.push(file.id);}
-      catch(e){if(!firstError)firstError=e instanceof Error?e.message:"删除失败";}
+import CreateCenter from "./CreateCenter";
+import TeamDialog from "./TeamDialog";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Clock3,
+  Cloud,
+  CloudUpload,
+  FileArchive,
+  FileImage,
+  FileText,
+  Folder,
+  FolderClosed,
+  FolderOpen,
+  Grid2X2,
+  HardDrive,
+  LayoutGrid,
+  List,
+  LoaderCircle,
+  LogOut,
+  Menu,
+  MessageSquare,
+  MoreHorizontal,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Star,
+  Table,
+  Trash2,
+  Upload,
+  UserPlus,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
+type FileItem = {
+  id: string;
+  name: string;
+  kind: "folder" | "file";
+  mime: string;
+  size: number;
+  parentId: string | null;
+  updatedAt: string;
+  createdAt: string;
+  ownerName: string;
+  ownerId: string;
+  starred: boolean;
+  trashed: boolean;
+  version: number;
+};
+type Member = {
+  id: string;
+  name: string;
+  email: string;
+  username: string;
+  role: string;
+  avatarStyle: string;
+  avatarUrl: string | null;
+};
+type State = {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    username: string;
+    avatarStyle: string;
+    bio: string;
+    avatarUrl: string | null;
+  };
+  workspace: {
+    id: string;
+    name: string;
+    role: string;
+    personal: boolean;
+    description?: string;
+    colorStyle?: string;
+  };
+  workspaces: { id: string; name: string; role: string }[];
+  files: FileItem[];
+  members: Member[];
+  activities: {
+    id: string;
+    actor: string;
+    action: string;
+    target: string;
+    createdAt: string;
+  }[];
+  storageBytes: number;
+  friendUnread: number;
+  friendRequests: number;
+};
+type Comment = {
+  id: string;
+  body: string;
+  authorName: string;
+  createdAt: string;
+};
+type GlobalSearchResult = {
+  id: string;
+  name: string;
+  mime: string;
+  snippet: string;
+  updatedAt: string;
+  location?: string;
+  href?: string;
+};
+type Dialog =
+  | { kind: "team" }
+  | { kind: "rename" | "detail"; file: FileItem }
+  | {
+      kind: "trash-confirm";
+      mode: "all" | "selected";
+      count: number;
+      ids?: string[];
     }
+  | { kind: "move"; ids: string[] }
+  | null;
+type Nav = "all" | "recent" | "starred" | "shared" | "trash";
+const navs = [
+  { id: "all", label: "全部文件", icon: FolderClosed },
+  { id: "recent", label: "最近使用", icon: Clock3 },
+  { id: "starred", label: "星标文件", icon: Star },
+  { id: "shared", label: "与我共享", icon: Users },
+  { id: "trash", label: "回收站", icon: Trash2 },
+] as const;
+const types = [
+  { id: "all", label: "全部", icon: LayoutGrid },
+  { id: "document", label: "文档", icon: FileText },
+  { id: "sheet", label: "表格", icon: Table },
+  { id: "image", label: "图片", icon: FileImage },
+  { id: "video", label: "视频", icon: Video },
+  { id: "other", label: "其他", icon: FileArchive },
+];
+function bytes(n: number) {
+  if (!n) return "0 B";
+  const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), 3);
+  return (n / 1024 ** i).toFixed(i ? 1 : 0) + " " + ["B", "KB", "MB", "GB"][i];
+}
+function date(v: string) {
+  const d = new Date(v);
+  return Number.isNaN(d.getTime())
+    ? "刚刚"
+    : d
+        .toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" })
+        .replace("/", "月") + "日";
+}
+function ago(v: string) {
+  const m = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(v).getTime()) / 60000)
+  );
+  return m < 1
+    ? "刚刚"
+    : m < 60
+    ? m + " 分钟前"
+    : m < 1440
+    ? Math.floor(m / 60) + " 小时前"
+    : date(v);
+}
+const onlineDocument = (f: FileItem) =>
+  f.mime === "application/vnd.yunhe.document";
+const onlineSheet = (f: FileItem) => f.mime === "application/vnd.yunhe.sheet";
+const onlineArtifact = (f: FileItem) =>
+  [
+    "application/vnd.yunhe.form",
+    "application/vnd.yunhe.mindmap",
+    "application/vnd.yunhe.flowchart",
+    "application/vnd.yunhe.whiteboard",
+  ].includes(f.mime);
+const artifactLabel = (f: FileItem) =>
+  f.mime === "application/vnd.yunhe.form"
+    ? "在线收集表"
+    : f.mime === "application/vnd.yunhe.mindmap"
+    ? "思维导图"
+    : f.mime === "application/vnd.yunhe.flowchart"
+    ? "流程图"
+    : "智能白板";
+function kind(f: FileItem) {
+  if (f.kind === "folder") return "folder";
+  if (onlineSheet(f)) return "sheet";
+  if (onlineDocument(f)) return "document";
+  if (onlineArtifact(f)) return "artifact";
+  if (f.mime?.startsWith("image/")) return "image";
+  if (f.mime?.startsWith("video/")) return "video";
+  if (
+    /pdf|text|document|spreadsheet|presentation|json/.test(f.mime || "") ||
+    /\.(md|txt|pdf|docx?|xlsx?|pptx?|csv)$/i.test(f.name)
+  )
+    return "document";
+  return "other";
+}
+function folderPath(file: FileItem, all: FileItem[]) {
+  const names = [file.name],
+    seen = new Set([file.id]);
+  let current = all.find((item) => item.id === file.parentId);
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    names.unshift(current.name);
+    current = all.find((item) => item.id === current!.parentId);
+  }
+  return names.join(" / ");
+}
+function FileIcon({
+  file,
+  large = false,
+}: {
+  file: FileItem;
+  large?: boolean;
+}) {
+  const k = kind(file),
+    Icon =
+      k === "folder"
+        ? Folder
+        : k === "image"
+        ? FileImage
+        : k === "video"
+        ? Video
+        : k === "sheet"
+        ? Table
+        : k === "document" || k === "artifact"
+        ? FileText
+        : FileArchive;
+  return (
+    <span className={"file-icon " + k + (large ? " large" : "")}>
+      <Icon size={large ? 30 : 21} strokeWidth={1.65} />
+    </span>
+  );
+}
+function Avatar({
+  name,
+  tiny = false,
+  index = 0,
+  style = "blue",
+  src = null,
+}: {
+  name: string;
+  tiny?: boolean;
+  index?: number;
+  style?: string;
+  src?: string | null;
+}) {
+  return (
+    <span
+      className={
+        "avatar " +
+        (tiny ? "tiny " : "") +
+        "color-" +
+        (index % 4) +
+        " avatar-style-" +
+        (style || "blue")
+      }
+      title={name}
+    >
+      {src ? (
+        <img src={src} alt={name + " 的头像"} />
+      ) : (
+        (name || "云").slice(0, 1).toUpperCase()
+      )}
+    </span>
+  );
+}
+export default function Home({ spaceId }: { spaceId?: string } = {}) {
+  const [data, setData] = useState<State | null>(null),
+    [auth, setAuth] = useState(false),
+    [loading, setLoading] = useState(true),
+    [refreshing, setRefreshing] = useState(false);
+  const [nav, setNav] = useState<Nav>("all"),
+    [parent, setParent] = useState<string | null>(null),
+    [query, setQuery] = useState(""),
+    [filter, setFilter] = useState("all"),
+    [sort, setSort] = useState("updated"),
+    [view, setView] = useState("list");
+  const [dialog, setDialog] = useState<Dialog>(null),
+    [name, setName] = useState(""),
+    [busy, setBusy] = useState(false),
+    [toast, setToast] = useState<{ text: string; error?: boolean } | null>(
+      null
+    ),
+    [drag, setDrag] = useState(false),
+    [menu, setMenu] = useState<string | null>(null),
+    [selected, setSelected] = useState<string[]>([]),
+    [mobile, setMobile] = useState(false),
+    [accountMenuOpen, setAccountMenuOpen] = useState(false),
+    [createOpen, setCreateOpen] = useState(false),
+    [searchOpen, setSearchOpen] = useState(false),
+    [searchLoading, setSearchLoading] = useState(false),
+    [searchError, setSearchError] = useState(""),
+    [searchResults, setSearchResults] = useState<GlobalSearchResult[]>([]);
+  const [comments, setComments] = useState<Comment[]>([]),
+    [comment, setComment] = useState(""),
+    [synced, setSynced] = useState<Date | null>(null);
+  const [preview, setPreview] = useState<FileItem | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+    name: string;
+  } | null>(null);
+  const [connection, setConnection] = useState<
+    "connecting" | "connected" | "disconnected"
+  >("connecting");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const requestVersion = useRef(0),
+    activeLoad = useRef<AbortController | null>(null);
+  const dragDepth = useRef(0);
+  const uploadRef = useRef<HTMLInputElement>(null),
+    openRef = useRef<HTMLInputElement>(null),
+    searchRef = useRef<HTMLInputElement>(null),
+    modalRef = useRef<HTMLDivElement>(null);
+  const canEdit = !!data && data.workspace.role !== "viewer",
+    owner = data?.workspace.role === "owner";
+  const notify = useCallback(
+    (text: string, error = false) => setToast({ text, error }),
+    []
+  );
+  const closePreview = useCallback(() => setPreview(null), []);
+  const load = useCallback(
+    async (silent = false, poll = false) => {
+      // A polling tick must never invalidate a slow request. User actions may
+      // replace it so a mutation is followed by a fresh read of server state.
+      if (poll && activeLoad.current) return;
+      activeLoad.current?.abort();
+      const controller = new AbortController();
+      activeLoad.current = controller;
+      const version = ++requestVersion.current;
+      let timedOut = false;
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 15000);
+      if (!silent) setRefreshing(true);
+      try {
+        const res = await fetch(
+          "/api/state" +
+            (spaceId ? "?spaceId=" + encodeURIComponent(spaceId) : ""),
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+        if (version !== requestVersion.current) return;
+        if (res.status === 401) {
+          setData(null);
+          setSynced(null);
+          setAuth(true);
+          setConnection("disconnected");
+          return;
+        }
+        const body = (await res.json()) as State & { error?: string };
+        if (version !== requestVersion.current) return;
+        if (!res.ok) throw Error(body.error || "暂时无法加载文件，请重试");
+        setData(body);
+        setAuth(false);
+        setSynced(new Date());
+        setConnection("connected");
+      } catch (e) {
+        if (version !== requestVersion.current) return;
+        setConnection("disconnected");
+        if (!silent)
+          notify(
+            timedOut
+              ? "连接超时，请重试"
+              : e instanceof Error
+              ? e.message
+              : "连接失败",
+            true
+          );
+      } finally {
+        clearTimeout(timeout);
+        if (activeLoad.current === controller) activeLoad.current = null;
+        if (version === requestVersion.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [notify, spaceId]
+  );
+  useEffect(() => {
+    const versionRef = requestVersion;
+    queueMicrotask(() => void load());
+    const timer = setInterval(() => void load(true, true), 12000);
+    return () => {
+      clearInterval(timer);
+      versionRef.current++;
+      activeLoad.current?.abort();
+      activeLoad.current = null;
+    };
+  }, [load]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
+  useEffect(() => {
+    const close = () => {
+      setMenu(null);
+      setAccountMenuOpen(false);
+      setSearchOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAccountMenuOpen(false);
+        setSearchOpen(false);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", key);
+    };
+  }, []);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      if (auth) {
+        setSearchResults([]);
+        setSearchError("登录后才能搜索文档正文和表格内容。");
+        setSearchLoading(false);
+        return;
+      }
+      setSearchLoading(true);
+      setSearchError("");
+      try {
+        const response = await fetch(
+          "/api/search?q=" + encodeURIComponent(trimmed) + "&scope=all",
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+        const body = (await response.json().catch(() => ({}))) as {
+          results?: GlobalSearchResult[];
+          error?: string;
+        };
+        if (!response.ok)
+          throw new Error(body.error || "搜索失败，请稍后重试。");
+        setSearchResults(body.results || []);
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === "AbortError")
+          return;
+        setSearchResults([]);
+        setSearchError(
+          cause instanceof Error ? cause.message : "搜索失败，请稍后重试。"
+        );
+      } finally {
+        if (!controller.signal.aborted) setSearchLoading(false);
+      }
+    }, 320);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, auth, data?.workspace.id]);
+  useEffect(() => {
+    const reset = () => {
+      dragDepth.current = 0;
+      setDrag(false);
+    };
+    window.addEventListener("dragend", reset);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("dragend", reset);
+      window.removeEventListener("blur", reset);
+    };
+  }, []);
+  const hasData = !!data;
+  useEffect(() => {
+    if (!hasData) return;
+    const params = new URLSearchParams(window.location.search);
+    const fileParam = params.get("file");
+    if (fileParam && data) {
+      const target = data.files.find((f) => f.id === fileParam);
+      if (target) {
+        window.history.replaceState({}, "", window.location.pathname);
+        queueMicrotask(() => {
+          setComments([]);
+          setComment("");
+          setDialog({ kind: "detail", file: target });
+        });
+      }
+    }
+    const token = params.get("invite");
+    if (!token) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    fetch("/api/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    })
+      .then(async (res) => {
+        const b = (await res.json()) as {
+          error?: string;
+          workspace?: { id: string; name: string };
+        };
+        if (!res.ok) throw Error(b.error || "无法加入工作空间");
+        notify("已加入团队工作空间");
+        if (b.workspace?.id) {
+          window.location.assign(
+            "/spaces/" + encodeURIComponent(b.workspace.id)
+          );
+          return;
+        }
+        await load();
+      })
+      .catch((e) => notify(e.message, true));
+  }, [hasData, data, load, notify]);
+  const dialogKind = dialog?.kind;
+  useEffect(() => {
+    if (!dialogKind) return;
+    const previous = document.activeElement as HTMLElement;
+    const t = setTimeout(
+      () =>
+        modalRef.current
+          ?.querySelector<HTMLElement>("input,button,textarea,select")
+          ?.focus(),
+      40
+    );
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDialog(null);
+      if (e.key === "Tab") {
+        const els = modalRef.current?.querySelectorAll<HTMLElement>(
+          "button:not([disabled]),input,textarea,select,a[href]"
+        );
+        if (!els?.length) return;
+        const first = els[0],
+          last = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("keydown", key);
+      previous?.focus();
+    };
+  }, [dialogKind]);
+  useEffect(() => {
+    if (dialog?.kind !== "detail") return;
+    let active = true;
+    fetch("/api/files/" + dialog.file.id + "/comments")
+      .then(async (r) => {
+        const b = (await r.json()) as { error?: string; comments?: Comment[] };
+        if (!r.ok) throw Error(b.error || "评论加载失败");
+        if (active) setComments(Array.isArray(b) ? b : b.comments || []);
+      })
+      .catch((e) => {
+        if (active) notify(e.message, true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dialog, notify]);
+  async function mutate(url: string, method: string, body?: unknown) {
+    const r = await fetch(url, {
+      method,
+      headers:
+        body instanceof FormData
+          ? undefined
+          : { "Content-Type": "application/json" },
+      body:
+        body instanceof FormData
+          ? body
+          : body === undefined
+          ? undefined
+          : JSON.stringify(body),
+    });
+    const b = (await r.json().catch(() => ({}))) as {
+      error?: string;
+      token: string;
+      id: string;
+    };
+    if (r.status === 401) setAuth(true);
+    if (!r.ok) throw Error(b.error || "操作失败，请重试");
+    return b;
+  }
+  async function patch(file: FileItem, body: object, message?: string) {
+    try {
+      await mutate("/api/files/" + file.id, "PATCH", body);
+      await load(true);
+      if (message) notify(message);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "操作失败", true);
+    }
+  }
+  function goLogin() {
+    window.location.assign(
+      "/login?return_to=" +
+        encodeURIComponent(window.location.pathname + window.location.search)
+    );
+  }
+  function login() {
+    if (auth) {
+      goLogin();
+      return true;
+    }
+    return false;
+  }
+  async function logout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch {
+      /* 即使请求失败也刷新，让界面回到真实会话状态 */
+    }
+    window.location.reload();
+  }
+  function team() {
+    if (!login()) setDialog({ kind: "team" });
+  }
+  function create() {
+    if (login() || !canEdit) return;
+    setCreateOpen(true);
+  }
+  function navigate(n: Nav) {
+    window.dispatchEvent(new CustomEvent("yunhe:leave-contacts"));
+    setNav(n);
+    setParent(null);
     setSelected([]);
-    await load(true);
-    if(firstError)notify("已永久删除 "+removed.length+" 项；部分项目未能删除："+firstError,true);
-    else notify("回收站已清空，永久删除了 "+trashed.length+" 个项目");
-  }catch(e){notify(e instanceof Error?e.message:"清空回收站失败",true);}
-  finally{setBusy(false);}
-}
-async function purgeSelected(ids:string[]){
-  if(busy||!ids.length)return;
-  setBusy(true);
-  const removed:string[]=[];
-  let firstError="";
-  try{
-    for(const id of ids){
-      try{await mutate("/api/files/"+id,"DELETE");removed.push(id);}
-      catch(e){if(!firstError)firstError=e instanceof Error?e.message:"删除失败";}
-    }
-    const failed=ids.filter(id=>!removed.includes(id));
-    setSelected(failed);
-    await load(true);
-    if(failed.length)notify("已永久删除 "+removed.length+" 个文件；"+failed.length+" 个未能删除："+firstError,true);
-    else notify("已永久删除 "+removed.length+" 个文件");
-  }catch(e){notify(e instanceof Error?e.message:"永久删除失败",true);}
-  finally{setBusy(false);}
-}
-async function moveSelected(targetId:string|null,ids:string[]){
-  if(busy||!data||!ids.length)return;
-  const target=targetId?(data.files.find(f=>f.id===targetId)||null):null;
-  const label=target?target.name:"全部文件";
-  const occupied=new Set((data.files||[]).filter(f=>!f.trashed&&(f.parentId||null)===targetId&&!ids.includes(f.id)).map(f=>f.name.toLowerCase()));
-  const stays:string[]=[],conflicts:FileItem[]=[],moving:FileItem[]=[];
-  for(const id of ids){const file=data.files.find(f=>f.id===id);if(!file)continue;if((file.parentId||null)===targetId)stays.push(file.id);else if(occupied.has(file.name.toLowerCase()))conflicts.push(file);else moving.push(file);}
-  setDialog(null);
-  if(!moving.length){
-    if(conflicts.length)notify("无法移动：目标文件夹中已存在同名文件（"+conflicts.map(f=>f.name).join("、")+"）",true);
-    else{setSelected([]);notify("所选文件已在当前文件夹中，无需移动");}
-    return;
+    setQuery("");
+    setFilter("all");
+    setMobile(false);
   }
-  setBusy(true);
-  const moved:string[]=[];
-  const failed:FileItem[]=[];
-  let firstError="";
-  try{
-    for(const file of moving){
-      try{await mutate("/api/files/"+file.id,"PATCH",{parentId:targetId});moved.push(file.id);}
-      catch(e){failed.push(file);if(!firstError)firstError=e instanceof Error?e.message:"移动失败";}
+  function openDetail(file: FileItem) {
+    setComments([]);
+    setComment("");
+    setDialog({ kind: "detail", file });
+  }
+  function open(file: FileItem) {
+    if (!file.trashed && onlineDocument(file)) {
+      window.location.assign("/docs/" + file.id);
+      return;
     }
-    setSelected([...stays,...conflicts.map(f=>f.id),...failed.map(f=>f.id)]);
-    await load(true);
-    let text="已移动 "+moved.length+" 个文件到「"+label+"」";
-    if(conflicts.length)text+="；"+conflicts.length+" 个因同名未移动";
-    if(stays.length)text+="；"+stays.length+" 个已在当前文件夹";
-    if(failed.length)text+="；"+failed.length+" 个移动失败："+firstError;
-    notify(text,failed.length>0||conflicts.length>0);
-  }catch(e){notify(e instanceof Error?e.message:"移动失败",true);}
-  finally{setBusy(false);}
-}
-function confirmPurge(){
-  if(dialog?.kind!=="trash-confirm"||busy)return;
-  const mode=dialog.mode;
-  const ids=dialog.ids||[];
-  setDialog(null);
-  if(mode==="all")void purgeAll();else void purgeSelected(ids);
-}
-const visible=useMemo(()=>{let list=(data?.files||[]).filter(f=>nav==="trash"?f.trashed:!f.trashed);if(nav==="starred")list=list.filter(f=>f.starred);if(nav==="all"&&!query)list=list.filter(f=>(f.parentId||null)===parent);if(nav==="recent")list=list.filter(f=>f.kind==="file");if(nav==="shared")list=list.filter(f=>f.ownerId!==data?.user.id);if(query)list=list.filter(f=>f.name.toLowerCase().includes(query.toLowerCase()));if(filter!=="all")list=list.filter(f=>kind(f)===filter);return list.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name,"zh-CN"):sort==="size"?b.size-a.size:new Date(b.updatedAt).getTime()-new Date(a.updatedAt).getTime());},[data,nav,parent,query,filter,sort]);
-const folders=visible.filter(f=>f.kind==="folder"),files=visible.filter(f=>f.kind==="file"),activeCount=data?.files.filter(f=>!f.trashed).length||0,currentFolder=data?.files.find(f=>f.id===parent);
-const moveFolders=(data?.files||[]).filter(f=>f.kind==="folder"&&!f.trashed).sort((a,b)=>folderPath(a,data?.files||[]).localeCompare(folderPath(b,data?.files||[]),"zh-CN")),trashedCount=(data?.files||[]).filter(f=>f.trashed).length;
-const crumbs:FileItem[]=[];let crumb=currentFolder;const visited=new Set<string>();while(crumb&&!visited.has(crumb.id)){visited.add(crumb.id);crumbs.unshift(crumb);const parentId=crumb.parentId;crumb=data?.files.find(f=>f.id===parentId);}
-const heading=currentFolder?.name||(nav==="all"?"我的文档":navs.find(n=>n.id===nav)?.label);
-const emptyTitle=query?"没有找到相关文件":nav==="trash"?"回收站是空的":nav==="starred"?"让重要文件触手可及":nav==="shared"?"一起工作，从分享开始":"好想法，从这里开始";
-const emptyText=query?"试试其他关键词，或切换文件类型。":nav==="starred"?"为文件加上星标，下次就能更快找到。":nav==="trash"?"删除的文件会保留在这里，随时可以恢复。":nav==="shared"?"伙伴上传的文件，会在这里与你相遇。":"上传第一份文件，和团队一起把想法变成现实。";
-function itemMenu(f:FileItem){return <div className="item-menu" role="menu"><button role="menuitem" onClick={()=>open(f)}><FolderOpen size={15}/>{f.kind==="folder"?(f.trashed?"详情与评论":"打开文件夹"):onlineSheet(f)?(f.trashed?"详情与评论":"打开表格"):onlineDocument(f)?(f.trashed?"详情与评论":"打开文档"):(f.trashed?"详情与评论":"预览文件")}</button>{f.kind==="file"&&!f.trashed&&<button role="menuitem" onClick={()=>openDetail(f)}><MessageSquare size={15}/>详情与评论</button>}{f.kind==="file"&&!f.trashed&&!onlineSheet(f)&&<a role="menuitem" href={"/api/files/"+f.id} download><ArrowDownToLine size={15}/>下载文件</a>}{!f.trashed&&<button role="menuitem" onClick={()=>void patch(f,{starred:!f.starred})}><Star size={15}/>{f.starred?"取消星标":"添加星标"}</button>}{canEdit&&<><button role="menuitem" onClick={()=>{setName(f.name);setDialog({kind:"rename",file:f});}}><FileText size={15}/>重命名</button><button role="menuitem" className={f.trashed?"":"danger-text"} onClick={()=>void patch(f,{trashed:!f.trashed},f.trashed?"文件已恢复":"已移至回收站")}><Trash2 size={15}/>{f.trashed?"恢复文件":"移至回收站"}</button></>}</div>;}
+    if (!file.trashed && onlineSheet(file)) {
+      window.location.assign("/sheets/" + file.id);
+      return;
+    }
+    if (!file.trashed && onlineArtifact(file)) {
+      window.location.assign("/artifacts/" + file.id);
+      return;
+    }
+    if (!file.trashed && file.kind === "folder") {
+      setParent(file.id);
+      setNav("all");
+      setSelected([]);
+      setQuery("");
+    } else if (!file.trashed && file.kind === "file") {
+      setMenu(null);
+      setPreview(file);
+    } else openDetail(file);
+  }
+  async function upload(files: FileList | File[]) {
+    if (login() || !canEdit || !files.length) return;
+    if (busy) {
+      notify("正在处理其他操作，请稍后再上传", true);
+      return;
+    }
+    const all = Array.from(files),
+      MAX = 20 * 1024 * 1024,
+      valid = all.filter((file) => file.size <= MAX),
+      rejected = all.length - valid.length;
+    if (rejected)
+      notify(
+        "有 " + rejected + " 个文件超过 20 MB，单个文件不能超过 20 MB",
+        true
+      );
+    if (!valid.length) {
+      if (uploadRef.current) uploadRef.current.value = "";
+      return;
+    }
+    setBusy(true);
+    setUploadProgress({ done: 0, total: valid.length, name: valid[0].name });
+    let done = 0;
+    try {
+      for (const file of valid) {
+        setUploadProgress({ done, total: valid.length, name: file.name });
+        const form = new FormData();
+        form.append("file", file);
+        if (parent) form.append("parentId", parent);
+        if (spaceId) form.append("spaceId", spaceId);
+        await mutate("/api/files", "POST", form);
+        done++;
+        setUploadProgress({ done, total: valid.length, name: file.name });
+      }
+      notify(
+        "已上传 " +
+          done +
+          " 个文件" +
+          (rejected ? "，另有 " + rejected + " 个文件超过 20 MB 未上传" : "")
+      );
+    } catch (e) {
+      notify(
+        (done ? "已上传 " + done + " 个文件；" : "") +
+          (e instanceof Error ? e.message : "上传失败") +
+          (rejected ? "；另有 " + rejected + " 个文件超过 20 MB" : ""),
+        true
+      );
+    } finally {
+      setBusy(false);
+      setUploadProgress(null);
+      await load(true);
+      if (uploadRef.current) uploadRef.current.value = "";
+    }
+  }
+  async function openLocalFile(file: File) {
+    if (login() || !canEdit || busy) return;
+    if (file.size > 20 * 1024 * 1024) {
+      notify("单个文件不能超过 20 MB", true);
+      if (openRef.current) openRef.current.value = "";
+      return;
+    }
+    setBusy(true);
+    setUploadProgress({ done: 0, total: 1, name: file.name });
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      if (parent) form.append("parentId", parent);
+      if (spaceId) form.append("spaceId", spaceId);
+      const created = await mutate("/api/files", "POST", form);
+      const now = new Date().toISOString();
+      setPreview({
+        id: created.id,
+        name: file.name,
+        kind: "file",
+        mime: file.type || "application/octet-stream",
+        size: file.size,
+        parentId: parent,
+        updatedAt: now,
+        createdAt: now,
+        ownerName: data?.user.name || "我",
+        ownerId: data?.user.id || "",
+        starred: false,
+        trashed: false,
+        version: 1,
+      });
+      await load(true);
+      notify("已打开本地文件，并保存到当前协作空间");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "打开文件失败", true);
+    } finally {
+      setBusy(false);
+      setUploadProgress(null);
+      if (openRef.current) openRef.current.value = "";
+    }
+  }
+  async function saveName(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || busy || dialog?.kind !== "rename") return;
+    setBusy(true);
+    try {
+      await mutate("/api/files/" + dialog.file.id, "PATCH", {
+        name: name.trim(),
+      });
+      setDialog(null);
+      await load(true);
+      notify("名称已更新");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "操作失败", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function createFromCenter(
+    kind:
+      | "document"
+      | "sheet"
+      | "form"
+      | "mindmap"
+      | "flowchart"
+      | "whiteboard"
+      | "folder",
+    title: string,
+    template: string
+  ) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (kind === "document") {
+        const created = await mutate("/api/documents", "POST", {
+          name: title,
+          parentId: parent,
+          spaceId,
+          template,
+        });
+        window.location.assign("/docs/" + created.id);
+        return;
+      }
+      if (kind === "sheet") {
+        const created = await mutate("/api/sheets", "POST", {
+          name: title,
+          parentId: parent,
+          spaceId,
+          template,
+        });
+        window.location.assign("/sheets/" + created.id);
+        return;
+      }
+      if (kind === "folder") {
+        await mutate("/api/files", "POST", {
+          kind: "folder",
+          name: title,
+          parentId: parent,
+          spaceId,
+        });
+        setCreateOpen(false);
+        await load(true);
+        notify("文件夹已创建");
+        return;
+      }
+      const created = await mutate("/api/artifacts", "POST", {
+        name: title,
+        parentId: parent,
+        spaceId,
+        type: kind,
+        template,
+      });
+      window.location.assign("/artifacts/" + created.id);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "创建失败，请重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function sendComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!comment.trim() || dialog?.kind !== "detail") return;
+    setBusy(true);
+    try {
+      await mutate("/api/files/" + dialog.file.id + "/comments", "POST", {
+        body: comment.trim(),
+      });
+      const r = await fetch("/api/files/" + dialog.file.id + "/comments"),
+        b = (await r.json()) as { comments?: Comment[] };
+      setComments(Array.isArray(b) ? b : b.comments || []);
+      setComment("");
+      await load(true);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "发送失败", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function bulk() {
+    setBusy(true);
+    try {
+      for (const id of selected)
+        await mutate("/api/files/" + id, "PATCH", { trashed: nav !== "trash" });
+      notify(nav === "trash" ? "已恢复所选文件" : "已移至回收站");
+      setSelected([]);
+      await load(true);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "操作失败", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function purgeAll() {
+    if (busy || !data) return;
+    const trashed = (data.files || []).filter((f) => f.trashed);
+    if (!trashed.length) {
+      notify("回收站已经是空的");
+      return;
+    }
+    const roots = trashed.filter(
+      (f) => !f.parentId || !trashed.some((p) => p.id === f.parentId)
+    );
+    setBusy(true);
+    const removed: string[] = [];
+    let firstError = "";
+    try {
+      for (const file of roots) {
+        try {
+          await mutate("/api/files/" + file.id, "DELETE");
+          removed.push(file.id);
+        } catch (e) {
+          if (!firstError)
+            firstError = e instanceof Error ? e.message : "删除失败";
+        }
+      }
+      setSelected([]);
+      await load(true);
+      if (firstError)
+        notify(
+          "已永久删除 " +
+            removed.length +
+            " 项；部分项目未能删除：" +
+            firstError,
+          true
+        );
+      else notify("回收站已清空，永久删除了 " + trashed.length + " 个项目");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "清空回收站失败", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function purgeSelected(ids: string[]) {
+    if (busy || !ids.length) return;
+    setBusy(true);
+    const removed: string[] = [];
+    let firstError = "";
+    try {
+      for (const id of ids) {
+        try {
+          await mutate("/api/files/" + id, "DELETE");
+          removed.push(id);
+        } catch (e) {
+          if (!firstError)
+            firstError = e instanceof Error ? e.message : "删除失败";
+        }
+      }
+      const failed = ids.filter((id) => !removed.includes(id));
+      setSelected(failed);
+      await load(true);
+      if (failed.length)
+        notify(
+          "已永久删除 " +
+            removed.length +
+            " 个文件；" +
+            failed.length +
+            " 个未能删除：" +
+            firstError,
+          true
+        );
+      else notify("已永久删除 " + removed.length + " 个文件");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "永久删除失败", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function moveSelected(targetId: string | null, ids: string[]) {
+    if (busy || !data || !ids.length) return;
+    const target = targetId
+      ? data.files.find((f) => f.id === targetId) || null
+      : null;
+    const label = target ? target.name : "全部文件";
+    const occupied = new Set(
+      (data.files || [])
+        .filter(
+          (f) =>
+            !f.trashed &&
+            (f.parentId || null) === targetId &&
+            !ids.includes(f.id)
+        )
+        .map((f) => f.name.toLowerCase())
+    );
+    const stays: string[] = [],
+      conflicts: FileItem[] = [],
+      moving: FileItem[] = [];
+    for (const id of ids) {
+      const file = data.files.find((f) => f.id === id);
+      if (!file) continue;
+      if ((file.parentId || null) === targetId) stays.push(file.id);
+      else if (occupied.has(file.name.toLowerCase())) conflicts.push(file);
+      else moving.push(file);
+    }
+    setDialog(null);
+    if (!moving.length) {
+      if (conflicts.length)
+        notify(
+          "无法移动：目标文件夹中已存在同名文件（" +
+            conflicts.map((f) => f.name).join("、") +
+            "）",
+          true
+        );
+      else {
+        setSelected([]);
+        notify("所选文件已在当前文件夹中，无需移动");
+      }
+      return;
+    }
+    setBusy(true);
+    const moved: string[] = [];
+    const failed: FileItem[] = [];
+    let firstError = "";
+    try {
+      for (const file of moving) {
+        try {
+          await mutate("/api/files/" + file.id, "PATCH", {
+            parentId: targetId,
+          });
+          moved.push(file.id);
+        } catch (e) {
+          failed.push(file);
+          if (!firstError)
+            firstError = e instanceof Error ? e.message : "移动失败";
+        }
+      }
+      setSelected([
+        ...stays,
+        ...conflicts.map((f) => f.id),
+        ...failed.map((f) => f.id),
+      ]);
+      await load(true);
+      let text = "已移动 " + moved.length + " 个文件到「" + label + "」";
+      if (conflicts.length) text += "；" + conflicts.length + " 个因同名未移动";
+      if (stays.length) text += "；" + stays.length + " 个已在当前文件夹";
+      if (failed.length)
+        text += "；" + failed.length + " 个移动失败：" + firstError;
+      notify(text, failed.length > 0 || conflicts.length > 0);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "移动失败", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function confirmPurge() {
+    if (dialog?.kind !== "trash-confirm" || busy) return;
+    const mode = dialog.mode;
+    const ids = dialog.ids || [];
+    setDialog(null);
+    if (mode === "all") void purgeAll();
+    else void purgeSelected(ids);
+  }
+  const visible = useMemo(() => {
+    let list = (data?.files || []).filter((f) =>
+      nav === "trash" ? f.trashed : !f.trashed
+    );
+    if (nav === "starred") list = list.filter((f) => f.starred);
+    if (nav === "all" && !query)
+      list = list.filter((f) => (f.parentId || null) === parent);
+    if (nav === "recent") list = list.filter((f) => f.kind === "file");
+    if (nav === "shared")
+      list = list.filter((f) => f.ownerId !== data?.user.id);
+    if (query)
+      list = list.filter((f) =>
+        f.name.toLowerCase().includes(query.toLowerCase())
+      );
+    if (filter !== "all") list = list.filter((f) => kind(f) === filter);
+    return list.sort((a, b) =>
+      sort === "name"
+        ? a.name.localeCompare(b.name, "zh-CN")
+        : sort === "size"
+        ? b.size - a.size
+        : new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    );
+  }, [data, nav, parent, query, filter, sort]);
+  const folders = visible.filter((f) => f.kind === "folder"),
+    files = visible.filter((f) => f.kind === "file"),
+    activeCount = data?.files.filter((f) => !f.trashed).length || 0,
+    currentFolder = data?.files.find((f) => f.id === parent);
+  const searchNameMatches = query.trim()
+    ? (data?.files || [])
+        .filter(
+          (file) =>
+            !file.trashed &&
+            file.name.toLowerCase().includes(query.trim().toLowerCase())
+        )
+        .slice(0, 6)
+    : [];
+  const contentSearchResults = searchResults.filter(
+    (result) => !searchNameMatches.some((file) => file.id === result.id)
+  );
+  const moveFolders = (data?.files || [])
+      .filter((f) => f.kind === "folder" && !f.trashed)
+      .sort((a, b) =>
+        folderPath(a, data?.files || []).localeCompare(
+          folderPath(b, data?.files || []),
+          "zh-CN"
+        )
+      ),
+    trashedCount = (data?.files || []).filter((f) => f.trashed).length;
+  const crumbs: FileItem[] = [];
+  let crumb = currentFolder;
+  const visited = new Set<string>();
+  while (crumb && !visited.has(crumb.id)) {
+    visited.add(crumb.id);
+    crumbs.unshift(crumb);
+    const parentId = crumb.parentId;
+    crumb = data?.files.find((f) => f.id === parentId);
+  }
+  const heading =
+    currentFolder?.name ||
+    (nav === "all"
+      ? data?.workspace.personal
+        ? "全部文件"
+        : data?.workspace.name || "团队共享空间"
+      : navs.find((n) => n.id === nav)?.label);
+  const emptyTitle = query
+    ? "没有找到相关文件"
+    : nav === "trash"
+    ? "回收站是空的"
+    : nav === "starred"
+    ? "还没有星标文件"
+    : nav === "shared"
+    ? "还没有他人共享的文件"
+    : !data?.workspace.personal
+    ? "这个空间还没有文件"
+    : "还没有文件";
+  const emptyText = query
+    ? "试试其他关键词，或切换文件类型。"
+    : nav === "starred"
+    ? "为文件加上星标，下次就能更快找到。"
+    : nav === "trash"
+    ? "删除的文件会保留在这里，随时可以恢复。"
+    : nav === "shared"
+    ? "其他成员上传或创建的文件会显示在这里。"
+    : !data?.workspace.personal
+    ? "新建文档、表格，或上传文件，空间成员都会看到。"
+    : "新建文档、表格，或直接上传文件。";
+  function itemMenu(f: FileItem) {
+    return (
+      <div className="item-menu" role="menu">
+        <button role="menuitem" onClick={() => open(f)}>
+          <FolderOpen size={15} />
+          {f.kind === "folder"
+            ? f.trashed
+              ? "详情与评论"
+              : "打开文件夹"
+            : onlineSheet(f)
+            ? f.trashed
+              ? "详情与评论"
+              : "打开表格"
+            : onlineDocument(f)
+            ? f.trashed
+              ? "详情与评论"
+              : "打开文档"
+            : onlineArtifact(f)
+            ? f.trashed
+              ? "详情与评论"
+              : "打开" + artifactLabel(f)
+            : f.trashed
+            ? "详情与评论"
+            : "预览文件"}
+        </button>
+        {f.kind === "file" && !f.trashed && (
+          <button role="menuitem" onClick={() => openDetail(f)}>
+            <MessageSquare size={15} />
+            详情与评论
+          </button>
+        )}
+        {f.kind === "file" &&
+          !f.trashed &&
+          !onlineSheet(f) &&
+          !onlineDocument(f) &&
+          !onlineArtifact(f) && (
+            <a role="menuitem" href={"/api/files/" + f.id} download>
+              <ArrowDownToLine size={15} />
+              下载文件
+            </a>
+          )}
+        {!f.trashed && (
+          <button
+            role="menuitem"
+            onClick={() => void patch(f, { starred: !f.starred })}
+          >
+            <Star size={15} />
+            {f.starred ? "取消星标" : "添加星标"}
+          </button>
+        )}
+        {canEdit && (
+          <>
+            <button
+              role="menuitem"
+              onClick={() => {
+                setName(f.name);
+                setDialog({ kind: "rename", file: f });
+              }}
+            >
+              <FileText size={15} />
+              重命名
+            </button>
+            <button
+              role="menuitem"
+              className={f.trashed ? "" : "danger-text"}
+              onClick={() =>
+                void patch(
+                  f,
+                  { trashed: !f.trashed },
+                  f.trashed ? "文件已恢复" : "已移至回收站"
+                )
+              }
+            >
+              <Trash2 size={15} />
+              {f.trashed ? "恢复文件" : "移至回收站"}
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
 
-function hasFiles(e:React.DragEvent){return e.dataTransfer.types.includes("Files");}
-function dragEnter(e:React.DragEvent){if(!hasFiles(e)||!(canEdit||auth))return;e.preventDefault();dragDepth.current+=1;if(!drag)setDrag(true);}
-function dragOver(e:React.DragEvent){if(!hasFiles(e)||!(canEdit||auth))return;e.preventDefault();e.dataTransfer.dropEffect="copy";if(!drag)setDrag(true);}
-function dragLeave(e:React.DragEvent){if(!hasFiles(e))return;dragDepth.current=Math.max(0,dragDepth.current-1);if(dragDepth.current===0)setDrag(false);}
-function cancelDrag(){dragDepth.current=0;setDrag(false);}
-function dropUpload(e:React.DragEvent){if(!hasFiles(e))return;e.preventDefault();dragDepth.current=0;setDrag(false);if(!canEdit){notify("当前工作空间为只读权限，无法上传文件",true);return;}if(busy){notify("正在处理其他操作，请稍后拖入文件",true);return;}if(e.dataTransfer.files.length)void upload(e.dataTransfer.files);}
-return <div className="app-shell docs-home" onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropUpload}>
-<input ref={uploadRef} type="file" multiple hidden onChange={e=>e.target.files&&void upload(e.target.files)}/>
-{mobile&&<button className="sidebar-scrim" aria-label="关闭侧栏" onClick={()=>setMobile(false)}/>}
-<aside className={"sidebar "+(mobile?"mobile-open":"")}><button className="brand" onClick={()=>navigate("all")} aria-label="云合首页"><span className="brand-mark"><Cloud size={25} strokeWidth={2.3}/><span/></span><span>云合文档<span className="brand-en">YUNHE DOCS</span></span></button><button className="workspace-button" onClick={()=>{if(!login())setDialog({kind:"workspace"});}} aria-haspopup="dialog" aria-label="切换工作空间"><span className="workspace-icon">Y</span><span><strong>{data?.workspace.name||"我的工作空间"}</strong><small>{data?"团队协作空间":"让协作，自然发生"}</small></span><ChevronDown size={15}/></button><span className="nav-caption">工作空间</span><nav>{navs.map(n=><button key={n.id} className={"nav-item "+(nav===n.id?"active":"")} onClick={()=>navigate(n.id)}><n.icon size={19} strokeWidth={1.7}/><span>{n.label}</span>{n.id==="all"&&activeCount>0&&<span className="nav-count">{activeCount}</span>}</button>)}</nav><div className="sidebar-line"/><div className="team-heading"><span className="nav-caption">团队协作</span><button className="icon-button small" aria-label="邀请成员" onClick={team}><Plus size={16}/></button></div><button className="nav-item" onClick={team}><Users size={19} strokeWidth={1.7}/><span>团队成员</span><span className="plain-count">{data?.members.length||0}</span></button><div className="sidebar-bottom"><div className="storage-head"><span><HardDrive size={16}/>存储空间</span><span>{bytes(data?.storageBytes||0)}</span></div><div className="storage-track"><span style={{width:Math.min(100,(data?.storageBytes||0)/1024**3*100)+"%"}}/></div><p>轻松收纳团队的每一份灵感</p><button className="help-button" onClick={()=>setDialog({kind:"help"})}><CircleHelp size={17}/>使用指南<ArrowRight size={15}/></button><div className="sidebar-foot"><span className={"status-dot "+(connection==="connected"?"":"disconnected")}/>{connection==="connected"?"云端已连接":auth?"登录后开启同步":connection==="disconnected"?"连接已中断":"正在连接云端"}<span className="sidebar-account-email" title={data?data.user.email:"云合文档 2.0"}>{data?data.user.email:"云合文档 2.0"}</span></div>{data&&<><a className="sidebar-account-settings" href="/account" title="账号设置"><Settings size={13}/><span>账号设置</span></a><a className="sidebar-account-settings" href="/settings/ai" title="AI 设置"><Sparkles size={13}/><span>AI 设置</span></a></>}</div></aside>
-<div className="main-shell"><header className="topbar"><div className="topbar-path"><button className="icon-button mobile-menu" aria-label="打开菜单" onClick={()=>setMobile(true)}><Menu size={21}/></button><Cloud size={18}/><span>工作空间</span><ChevronRight size={14}/><strong>{currentFolder?"全部文件":navs.find(n=>n.id===nav)?.label}</strong></div><div className="topbar-actions"><label className="global-search"><Search size={17}/><input ref={searchRef} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&query.trim()){e.preventDefault();window.location.assign("/search?q="+encodeURIComponent(query.trim()));}}} placeholder="搜索文件、文件夹…（回车全文搜索）" aria-label="搜索文件"/><span>⌘ K</span></label><NotificationBell/><span className="topbar-divider"/>{data?<div className="account-actions"><button className="profile-button" onClick={team} aria-label={data.user.name+" 的团队"} title={data.user.name+" · "+data.user.email}><Avatar name={data.user.name}/><span className="account-email">{data.user.email}</span><ChevronDown size={13}/></button><a className="account-settings-link" href="/account" title="账号设置" aria-label="账号设置"><Settings size={14}/><span>账号设置</span></a><button className="logout-button" aria-label="退出登录" onClick={()=>void logout()} disabled={loggingOut} title={"退出登录："+data.user.email}>{loggingOut?<LoaderCircle className="spin" size={14}/>:<LogOut size={14}/>}<span>退出登录</span></button></div>:<button className="login-link" onClick={goLogin}>登录 / 注册</button>}</div></header>
-<main className="workspace-main"><div className={"page-heading "+(nav==="trash"?"trash-mode":"")}><div><div className="eyebrow">WORKSPACE</div><h1>{heading}<span>{nav==="all"&&!parent?activeCount:visible.length} 个项目</span></h1><p>{nav==="trash"?"给删除的文件，一次重新出发的机会。":nav==="starred"?"重要的文件，值得一个特别的位置。":"从一个想法开始，和团队一起完成。"}</p></div><div className="heading-actions">{(canEdit||auth)&&<><button className="button primary" onClick={()=>createDocument()} disabled={busy}><Plus size={18}/>新建文档</button><button className="button secondary" onClick={createSheet} disabled={busy} title="新建在线表格"><Table size={17}/><span>新建表格</span></button><button className="button secondary" onClick={create} title="新建文件夹"><FolderPlus size={17}/><span className="folder-create-label">文件夹</span></button><button className="button secondary" onClick={()=>{if(!login())uploadRef.current?.click();}} disabled={busy}>{busy?<LoaderCircle className="spin" size={17}/>:<Upload size={17}/>}<span>{busy?"处理中…":"上传文件"}</span></button><a className="button secondary import-word-button" href="/import" title="导入 Word、Markdown 或 TXT 文档" aria-label="导入文档"><FileUp size={17}/><span>导入文档</span></a>{nav==="trash"&&owner&&<button className="button danger clear-trash-button" onClick={()=>setDialog({kind:"trash-confirm",mode:"all",count:trashedCount})} disabled={busy||!trashedCount} title={trashedCount?"永久删除回收站中的所有项目":"回收站已经是空的"}><Trash2 size={17}/><span>清空回收站</span></button>}</>}{data&&!canEdit&&<span className="role-label"><ShieldCheck size={16}/>只读访问</span>}</div></div>
-{auth&&<div className="auth-banner"><ShieldCheck size={18}/><span><strong>你的团队空间，即刻就绪。</strong> 登录后即可安全保存文件、邀请成员，一起协作。</span><button onClick={goLogin}>开始使用<ArrowRight size={15}/></button></div>}
-{connection==="disconnected"&&!auth&&<div className="connection-banner" role="status"><Cloud size={18}/><span>暂时无法连接云端，当前显示上次同步的内容。连接恢复后将自动更新。</span><button onClick={()=>void load()} disabled={refreshing}><RefreshCw size={14} className={refreshing?"spin":""}/>重新连接</button></div>}
-{uploadProgress&&<div className="upload-progress" role="status" aria-live="polite"><span className="upload-progress-icon"><LoaderCircle className="spin" size={18}/></span><div className="upload-progress-copy"><strong>正在上传 · 已完成 {uploadProgress.done}/{uploadProgress.total}</strong><span title={uploadProgress.name}>{uploadProgress.name}</span></div><div className="upload-progress-track" aria-hidden="true"><span style={{width:Math.max(6,Math.round(uploadProgress.done/uploadProgress.total*100))+"%"}}/></div></div>}
-<div className="content-grid"><section className="files-column">{welcome&&nav==="all"&&!parent&&!query&&<section className="create-hub" aria-label="开始创作"><div className="hub-title"><h2>开始创作</h2><span>文档自动保存，想法随时接续</span></div><div className="creation-grid"><button className="creation-card" onClick={()=>createDocument("blank")} disabled={!canEdit&&!auth}><span className="creation-icon blue"><FileText size={26}/></span><span><strong>空白文档</strong><small>与伙伴一起书写</small></span><Plus size={17}/></button><button className="creation-card" onClick={()=>createDocument("meeting")} disabled={!canEdit&&!auth}><span className="creation-icon violet"><MessageSquare size={25}/></span><span><strong>会议纪要</strong><small>议题、结论与行动项</small></span><ChevronRight size={17}/></button><button className="creation-card" onClick={()=>createDocument("plan")} disabled={!canEdit&&!auth}><span className="creation-icon amber"><CheckCheck size={26}/></span><span><strong>项目计划</strong><small>目标、里程碑与分工</small></span><ChevronRight size={17}/></button><button className="creation-card" onClick={()=>createDocument("weekly")} disabled={!canEdit&&!auth}><span className="creation-icon green"><CalendarDays size={25}/></span><span><strong>本周周报</strong><small>完成、风险与下周计划</small></span><ChevronRight size={17}/></button><button className="creation-card" onClick={()=>createDocument("okr")} disabled={!canEdit&&!auth}><span className="creation-icon red"><Target size={25}/></span><span><strong>OKR 目标</strong><small>目标与关键结果</small></span><ChevronRight size={17}/></button><button className="creation-card" onClick={()=>createDocument("review")} disabled={!canEdit&&!auth}><span className="creation-icon teal"><RotateCcw size={25}/></span><span><strong>项目复盘</strong><small>结果、经验与行动项</small></span><ChevronRight size={17}/></button></div></section>}
-{nav==="all"&&!parent&&!query&&!!data?.files.some(f=>onlineDocument(f)&&!f.trashed)&&<section className="continue-section"><div className="hub-title"><h2>继续编辑</h2><span>最近更新的在线文档</span></div><div className="recent-documents">{data.files.filter(f=>onlineDocument(f)&&!f.trashed).slice(0,3).map(f=><button className="recent-document" key={f.id} onClick={()=>open(f)}><span className="recent-doc-sheet" aria-hidden="true"><FileText size={23}/><i/><i/><i/></span><strong>{f.name}</strong><span><Avatar tiny name={f.ownerName}/>{f.ownerId===data.user.id?"我":f.ownerName}<small>{ago(f.updatedAt)}</small></span></button>)}</div></section>}
+  function hasFiles(e: React.DragEvent) {
+    return e.dataTransfer.types.includes("Files");
+  }
+  function dragEnter(e: React.DragEvent) {
+    if (!hasFiles(e) || !(canEdit || auth)) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    if (!drag) setDrag(true);
+  }
+  function dragOver(e: React.DragEvent) {
+    if (!hasFiles(e) || !(canEdit || auth)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!drag) setDrag(true);
+  }
+  function dragLeave(e: React.DragEvent) {
+    if (!hasFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDrag(false);
+  }
+  function cancelDrag() {
+    dragDepth.current = 0;
+    setDrag(false);
+  }
+  function dropUpload(e: React.DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDrag(false);
+    if (!canEdit) {
+      notify("当前工作空间为只读权限，无法上传文件", true);
+      return;
+    }
+    if (busy) {
+      notify("正在处理其他操作，请稍后拖入文件", true);
+      return;
+    }
+    if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
+  }
+  return (
+    <div
+      className="app-shell docs-home"
+      onDragEnter={dragEnter}
+      onDragOver={dragOver}
+      onDragLeave={dragLeave}
+      onDrop={dropUpload}
+    >
+      <input
+        ref={uploadRef}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => e.target.files && void upload(e.target.files)}
+      />
+      <input
+        ref={openRef}
+        type="file"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void openLocalFile(file);
+        }}
+      />
+      {mobile && (
+        <button
+          className="sidebar-scrim"
+          aria-label="关闭侧栏"
+          onClick={() => setMobile(false)}
+        />
+      )}
+      <aside className={"sidebar " + (mobile ? "mobile-open" : "")}>
+        <button
+          className="brand"
+          onClick={() => navigate("all")}
+          aria-label="云合首页"
+        >
+          <span className="brand-mark">
+            <Cloud size={25} strokeWidth={2.3} />
+            <span />
+          </span>
+          <span>
+            云合文档<span className="brand-en">YUNHE DOCS</span>
+          </span>
+        </button>
+        <a
+          className="workspace-button"
+          href="/spaces"
+          aria-label="查看并进入团队空间"
+        >
+          <span
+            className={
+              "workspace-icon" +
+              (data && !data.workspace.personal
+                ? " workspace-style-" + (data.workspace.colorStyle || "blue")
+                : "")
+            }
+          >
+            {data?.workspace.personal ? (
+              "我"
+            ) : (
+              <Folder size={18} strokeWidth={1.8} />
+            )}
+          </span>
+          <span>
+            <strong>
+              {data
+                ? data.workspace.personal
+                  ? "我的空间"
+                  : data.workspace.name
+                : "我的空间"}
+            </strong>
+            <small>
+              {data
+                ? data.workspace.personal
+                  ? "共享文件夹入口"
+                  : "当前协作空间"
+                : "个人文件与团队空间"}
+            </small>
+          </span>
+          <ChevronRight size={15} />
+        </a>
+        <span className="nav-caption">文件与协作</span>
+        <nav>
+          {navs.map((n) => (
+            <button
+              key={n.id}
+              className={"nav-item " + (nav === n.id ? "active" : "")}
+              onClick={() => navigate(n.id)}
+            >
+              <n.icon size={19} strokeWidth={1.7} />
+              <span>{n.label}</span>
+            </button>
+          ))}
+          <button
+            className="nav-item friends-nav-item"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("yunhe:messenger", {
+                  detail: { open: true, view: "list", contactsPage: true },
+                })
+              )
+            }
+          >
+            <MessageSquare size={19} strokeWidth={1.7} />
+            <span>联系人</span>
+            {data && data.friendUnread + data.friendRequests > 0 && (
+              <span className="nav-count friends-count">
+                {data.friendUnread + data.friendRequests > 99
+                  ? "99+"
+                  : data.friendUnread + data.friendRequests}
+              </span>
+            )}
+          </button>
+        </nav>
+        <div className="sidebar-line" />
+        {data && !data.workspace.personal && (
+          <>
+            <div className="team-heading">
+              <span className="nav-caption">团队协作</span>
+              <button
+                className="icon-button small"
+                aria-label="邀请成员"
+                onClick={team}
+              >
+                <Plus size={16} />
+              </button>
+            </div>
+            <button className="nav-item" onClick={team}>
+              <Users size={19} strokeWidth={1.7} />
+              <span>团队成员</span>
+              <span className="plain-count">{data.members.length}</span>
+            </button>
+          </>
+        )}
+        <div className="sidebar-bottom">
+          <div className="storage-head">
+            <span>
+              <HardDrive size={16} />
+              存储空间
+            </span>
+            <span>{bytes(data?.storageBytes || 0)}</span>
+          </div>
+          <div className="storage-track">
+            <span
+              style={{
+                width:
+                  Math.min(100, ((data?.storageBytes || 0) / 1024 ** 3) * 100) +
+                  "%",
+              }}
+            />
+          </div>
+          <button
+            className="help-button"
+            onClick={() => window.location.assign("/guide")}
+          >
+            <CircleHelp size={17} />
+            使用指南
+            <ArrowRight size={15} />
+          </button>
+          <div className="sidebar-foot">
+            <span
+              className={
+                "status-dot " +
+                (connection === "connected" ? "" : "disconnected")
+              }
+            />
+            {connection === "connected"
+              ? "云端已连接"
+              : auth
+              ? "登录后开启同步"
+              : connection === "disconnected"
+              ? "连接已中断"
+              : "正在连接云端"}
+          </div>
+        </div>
+      </aside>
+      <div className="main-shell">
+        <header className="topbar">
+          <div className="topbar-path">
+            <button
+              className="icon-button mobile-menu"
+              aria-label="打开菜单"
+              onClick={() => setMobile(true)}
+            >
+              <Menu size={21} />
+            </button>
+            <Cloud size={18} />
+            <a className="topbar-home-link" href="/">
+              我的空间
+            </a>
+            {data && !data.workspace.personal && (
+              <>
+                <ChevronRight size={14} />
+                <span className="topbar-team-name">{data.workspace.name}</span>
+              </>
+            )}
+            <ChevronRight size={14} />
+            <strong>
+              {currentFolder
+                ? "全部文件"
+                : nav === "all" && !data?.workspace.personal
+                ? "共享空间"
+                : navs.find((n) => n.id === nav)?.label}
+            </strong>
+          </div>
+          <div className="topbar-actions">
+            <div
+              className="global-search-wrap"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <label
+                className={"global-search " + (searchOpen ? "focused" : "")}
+              >
+                <Search size={17} />
+                <input
+                  ref={searchRef}
+                  value={query}
+                  onChange={(e) => {
+                    setAccountMenuOpen(false);
+                    const value = e.target.value;
+                    setQuery(value);
+                    if (value.trim()) {
+                      setSearchOpen(true);
+                    } else {
+                      setSearchOpen(false);
+                      setSearchResults([]);
+                      setSearchError("");
+                      setSearchLoading(false);
+                    }
+                  }}
+                  onFocus={() => {
+                    setAccountMenuOpen(false);
+                    if (query.trim()) setSearchOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && query.trim()) {
+                      e.preventDefault();
+                      setSearchOpen(true);
+                    }
+                  }}
+                  placeholder="搜索文件名称或正文内容…"
+                  aria-label="搜索文件"
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    className="global-search-clear"
+                    aria-label="清空搜索"
+                    onClick={() => {
+                      setQuery("");
+                      setSearchOpen(false);
+                      setSearchResults([]);
+                      setSearchError("");
+                      setSearchLoading(false);
+                      searchRef.current?.focus();
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                ) : (
+                  <span>⌘ K</span>
+                )}
+              </label>
+              {searchOpen && query.trim() && (
+                <div
+                  className="global-search-panel"
+                  role="region"
+                  aria-label="搜索结果"
+                >
+                  <div className="global-search-panel-head">
+                    <strong>搜索“{query.trim()}”</strong>
+                    <span>
+                      {searchNameMatches.length + contentSearchResults.length}{" "}
+                      条结果
+                    </span>
+                  </div>
+                  <div className="global-search-panel-body">
+                    {searchNameMatches.length > 0 && (
+                      <section>
+                        <h3>文件名称匹配</h3>
+                        {searchNameMatches.map((file) => (
+                          <button
+                            type="button"
+                            className="global-search-item"
+                            key={file.id}
+                            onClick={() => {
+                              setSearchOpen(false);
+                              open(file);
+                            }}
+                          >
+                            <span className="global-search-item-icon">
+                              {file.kind === "folder" ? (
+                                <Folder size={17} />
+                              ) : onlineSheet(file) ? (
+                                <Table size={17} />
+                              ) : (
+                                <FileText size={17} />
+                              )}
+                            </span>
+                            <span>
+                              <strong>{file.name}</strong>
+                              <small>
+                                {file.kind === "folder"
+                                  ? "文件夹"
+                                  : bytes(file.size) +
+                                    " · " +
+                                    date(file.updatedAt)}
+                              </small>
+                            </span>
+                            <ChevronRight size={14} />
+                          </button>
+                        ))}
+                      </section>
+                    )}
+                    {searchLoading ? (
+                      <div className="global-search-state">
+                        <LoaderCircle size={18} className="spin" />
+                        <span>正在搜索文档正文、表格和附件…</span>
+                      </div>
+                    ) : searchError ? (
+                      <div className="global-search-state error">
+                        <CircleHelp size={18} />
+                        <span>{searchError}</span>
+                      </div>
+                    ) : contentSearchResults.length > 0 ? (
+                      <section>
+                        <h3>内容匹配</h3>
+                        {contentSearchResults.map((result) => (
+                          <a
+                            className="global-search-item"
+                            key={result.id + (result.location || "")}
+                            href={
+                              result.href ||
+                              (result.mime === "application/vnd.yunhe.sheet"
+                                ? "/sheets/"
+                                : "/docs/") + result.id
+                            }
+                            onClick={() => setSearchOpen(false)}
+                          >
+                            <span className="global-search-item-icon">
+                              {result.mime === "application/vnd.yunhe.sheet" ? (
+                                <Table size={17} />
+                              ) : (
+                                <FileText size={17} />
+                              )}
+                            </span>
+                            <span>
+                              <strong>{result.name}</strong>
+                              <small>
+                                {result.snippet ||
+                                  result.location ||
+                                  "匹配到正文内容"}
+                              </small>
+                            </span>
+                            {result.location && <em>{result.location}</em>}
+                            <ChevronRight size={14} />
+                          </a>
+                        ))}
+                      </section>
+                    ) : searchNameMatches.length > 0 ? (
+                      <div className="global-search-state">
+                        <Check size={17} />
+                        <span>
+                          名称匹配已完成；文档正文、表格和附件中没有更多内容。
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="global-search-state empty">
+                        <Search size={22} />
+                        <div>
+                          <strong>没有找到“{query.trim()}”</strong>
+                          <span>
+                            检查关键词是否正确，或换一个更短的词再试。
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="global-search-panel-foot">
+                    <span>只搜索当前空间中有权访问的文件</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        setSearchOpen(false);
+                      }}
+                    >
+                      清除搜索
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            <NotificationBell />
+            <span className="topbar-divider" />
+            {data && (
+              <a
+                className={
+                  "space-entry-button workspace-style-" +
+                  (data.workspace.colorStyle || "blue")
+                }
+                href={
+                  data.workspace.personal
+                    ? "/settings/space"
+                    : "/settings/space?spaceId=" +
+                      encodeURIComponent(data.workspace.id)
+                }
+                aria-label="打开当前空间设置"
+                title="空间设置"
+              >
+                <span>
+                  {data.workspace.personal ? (
+                    "我"
+                  ) : (
+                    <Folder size={17} strokeWidth={1.8} />
+                  )}
+                </span>
+                <Settings size={11} />
+              </a>
+            )}
+            {data ? (
+              <div className="account-actions">
+                <div className="account-menu-wrap">
+                  <button
+                    className="profile-button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAccountMenuOpen((v) => !v);
+                    }}
+                    aria-label="打开账号菜单"
+                    aria-haspopup="menu"
+                    aria-expanded={accountMenuOpen}
+                    title={data.user.name + " · " + data.user.email}
+                  >
+                    <Avatar
+                      name={data.user.name}
+                      style={data.user.avatarStyle}
+                      src={data.user.avatarUrl}
+                    />
+                    <span className="account-email">{data.user.name}</span>
+                    <ChevronDown size={13} />
+                  </button>
+                  {accountMenuOpen && (
+                    <div
+                      className="account-menu"
+                      role="menu"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="account-menu-head">
+                        <Avatar
+                          name={data.user.name}
+                          style={data.user.avatarStyle}
+                          src={data.user.avatarUrl}
+                        />
+                        <span>
+                          <strong>{data.user.name}</strong>
+                          <small>
+                            @{data.user.username} · {data.user.email}
+                          </small>
+                        </span>
+                      </div>
+                      <a role="menuitem" href="/account#profile">
+                        <Settings size={16} />
+                        <span>公共资料</span>
+                      </a>
+                      <a role="menuitem" href="/account#security">
+                        <ShieldCheck size={16} />
+                        <span>密码、两步验证与安全</span>
+                      </a>
+                      <a role="menuitem" href="/account#sessions">
+                        <Users size={16} />
+                        <span>登录设备</span>
+                      </a>
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          window.dispatchEvent(
+                            new CustomEvent("yunhe:messenger", {
+                              detail: {
+                                open: true,
+                                view: "list",
+                                contactsPage: true,
+                              },
+                            })
+                          );
+                        }}
+                      >
+                        <MessageSquare size={16} />
+                        <span>
+                          联系人与私信
+                          {data.friendUnread + data.friendRequests > 0
+                            ? " · " + (data.friendUnread + data.friendRequests)
+                            : ""}
+                        </span>
+                      </button>
+                      <a role="menuitem" href="/spaces">
+                        <Cloud size={16} />
+                        <span>团队空间</span>
+                      </a>
+                      <a
+                        role="menuitem"
+                        href={
+                          data.workspace.personal
+                            ? "/settings/space"
+                            : "/settings/space?spaceId=" +
+                              encodeURIComponent(data.workspace.id)
+                        }
+                      >
+                        <Settings size={16} />
+                        <span>空间设置</span>
+                      </a>
+                      {!data.workspace.personal && (
+                        <button
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            team();
+                          }}
+                        >
+                          <Users size={16} />
+                          <span>团队成员</span>
+                        </button>
+                      )}
+                      <div className="account-menu-divider" />
+                      <button
+                        role="menuitem"
+                        type="button"
+                        className="danger"
+                        onClick={() => void logout()}
+                        disabled={loggingOut}
+                      >
+                        {loggingOut ? (
+                          <LoaderCircle className="spin" size={16} />
+                        ) : (
+                          <LogOut size={16} />
+                        )}
+                        <span>退出登录</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <button className="login-link" onClick={goLogin}>
+                登录 / 注册
+              </button>
+            )}
+          </div>
+        </header>
+        <main className="workspace-main">
+          <div
+            className={"page-heading " + (nav === "trash" ? "trash-mode" : "")}
+          >
+            <div>
+              <h1>
+                {heading}
+                <span>
+                  {nav === "all" && !parent ? activeCount : visible.length}{" "}
+                  个项目
+                </span>
+              </h1>
+              <p>
+                {nav === "trash"
+                  ? "删除的文件会保留在这里，可以恢复或永久删除。"
+                  : nav === "starred"
+                  ? "已加星标的文件会集中显示在这里。"
+                  : data && !data.workspace.personal
+                  ? "团队成员会按各自权限查看和编辑这里的文件。"
+                  : "新建文档、表格，或上传本地文件。"}
+              </p>
+            </div>
+            <div className="heading-actions">
+              {(canEdit || auth) && (
+                <>
+                  {nav !== "trash" && (
+                    <div className="quick-create-pair">
+                      <button
+                        className="button primary new-document-button"
+                        onClick={() => create()}
+                        disabled={busy}
+                      >
+                        <Plus size={17} />
+                        新建
+                      </button>
+                      <button
+                        className="button secondary open-local-button"
+                        onClick={() => {
+                          if (!login()) openRef.current?.click();
+                        }}
+                        disabled={busy}
+                        title="打开本地文件并保存到当前协作空间"
+                      >
+                        <FolderOpen size={17} />
+                        打开
+                      </button>
+                    </div>
+                  )}
+                  {nav === "trash" && owner && (
+                    <button
+                      className="button danger clear-trash-button"
+                      onClick={() =>
+                        setDialog({
+                          kind: "trash-confirm",
+                          mode: "all",
+                          count: trashedCount,
+                        })
+                      }
+                      disabled={busy || !trashedCount}
+                      title={
+                        trashedCount
+                          ? "永久删除回收站中的所有项目"
+                          : "回收站已经是空的"
+                      }
+                    >
+                      <Trash2 size={17} />
+                      <span>清空回收站</span>
+                    </button>
+                  )}
+                </>
+              )}
+              {data && !canEdit && (
+                <span className="role-label">
+                  <ShieldCheck size={16} />
+                  只读访问
+                </span>
+              )}
+            </div>
+          </div>
+          {auth && (
+            <div className="auth-banner">
+              <ShieldCheck size={18} />
+              <span>
+                <strong>你的团队空间，即刻就绪。</strong>{" "}
+                登录后即可安全保存文件、邀请成员，一起协作。
+              </span>
+              <button onClick={goLogin}>
+                开始使用
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          )}
+          {connection === "disconnected" && !auth && (
+            <div className="connection-banner" role="status">
+              <Cloud size={18} />
+              <span>
+                暂时无法连接云端，当前显示上次同步的内容。连接恢复后将自动更新。
+              </span>
+              <button onClick={() => void load()} disabled={refreshing}>
+                <RefreshCw size={14} className={refreshing ? "spin" : ""} />
+                重新连接
+              </button>
+            </div>
+          )}
+          {uploadProgress && (
+            <div className="upload-progress" role="status" aria-live="polite">
+              <span className="upload-progress-icon">
+                <LoaderCircle className="spin" size={18} />
+              </span>
+              <div className="upload-progress-copy">
+                <strong>
+                  正在上传 · 已完成 {uploadProgress.done}/{uploadProgress.total}
+                </strong>
+                <span title={uploadProgress.name}>{uploadProgress.name}</span>
+              </div>
+              <div className="upload-progress-track" aria-hidden="true">
+                <span
+                  style={{
+                    width:
+                      Math.max(
+                        6,
+                        Math.round(
+                          (uploadProgress.done / uploadProgress.total) * 100
+                        )
+                      ) + "%",
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          <div className="content-grid">
+            <section className="files-column">
+              {nav === "all" &&
+                !parent &&
+                !query &&
+                !!data?.files.some((f) => onlineDocument(f) && !f.trashed) && (
+                  <section className="continue-section">
+                    <div className="hub-title">
+                      <h2>继续编辑</h2>
+                      <span>最近更新的在线文档</span>
+                    </div>
+                    <div className="recent-documents">
+                      {data.files
+                        .filter((f) => onlineDocument(f) && !f.trashed)
+                        .slice(0, 3)
+                        .map((f) => (
+                          <button
+                            className="recent-document"
+                            key={f.id}
+                            onClick={() => open(f)}
+                          >
+                            <span
+                              className="recent-doc-sheet"
+                              aria-hidden="true"
+                            >
+                              <FileText size={23} />
+                              <i />
+                              <i />
+                              <i />
+                            </span>
+                            <strong>{f.name}</strong>
+                            <span>
+                              <Avatar tiny name={f.ownerName} />
+                              {f.ownerId === data.user.id ? "我" : f.ownerName}
+                              <small>{ago(f.updatedAt)}</small>
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  </section>
+                )}
 
-<div className="file-controls"><div className="type-tabs" role="tablist" aria-label="文件类型">{types.map(t=><button key={t.id} role="tab" aria-selected={filter===t.id} className={filter===t.id?"selected":""} onClick={()=>setFilter(t.id)}><t.icon size={15}/>{t.label}</button>)}</div><div className="view-toggle"><button className={view==="grid"?"selected":""} onClick={()=>setView("grid")} aria-label="网格视图"><Grid2X2 size={17}/></button><button className={view==="list"?"selected":""} onClick={()=>setView("list")} aria-label="列表视图"><List size={18}/></button></div></div>
-{parent&&<div className="folder-breadcrumb"><button onClick={()=>setParent(null)}>全部文件</button>{crumbs.map(f=><span key={f.id}><ChevronRight size={13}/><button onClick={()=>setParent(f.id)}>{f.name}</button></span>)}</div>}
-{folders.length>0&&<section className="folder-section"><div className="section-heading"><h2>文件夹 <span>{folders.length}</span></h2><span>一起整理，有条不紊</span></div><div className="folder-grid">{folders.map((f,i)=><div className={"folder-card tone-"+i%3} key={f.id}><button className="folder-main" onClick={()=>open(f)}><div className="folder-card-icon"><Folder size={37} strokeWidth={1.15} fill="currentColor"/></div><h3>{f.name}</h3><p>{data?.files.filter(x=>x.parentId===f.id&&!x.trashed).length||0} 个项目<span>·</span>{date(f.updatedAt)}</p></button><div className="folder-menu-wrap"><button className="icon-button small" aria-label={f.name+" 更多操作"} onClick={e=>{e.stopPropagation();setMenu(menu===f.id?null:f.id);}}><MoreHorizontal size={18}/></button>{menu===f.id&&itemMenu(f)}</div>{f.starred&&<Star className="folder-star" size={13} fill="currentColor"/>}</div>)}</div></section>}
-<section className="file-section"><div className="section-heading file-section-heading"><h2>{query?"搜索结果":nav==="trash"?"已删除文件":"文件"}<span>{files.length}</span></h2><div className="file-sort"><label><select value={sort} onChange={e=>setSort(e.target.value)} aria-label="文件排序"><option value="updated">最近更新 ↓</option><option value="name">文件名称 ↓</option><option value="size">文件大小 ↓</option></select></label><button className={"icon-button small "+(refreshing?"spin":"")} aria-label="刷新文件" onClick={()=>void load()}><RefreshCw size={14}/></button></div></div>
-{selected.length>0&&<div className="selection-bar"><span className="selection-count">已选择 {selected.length} 个文件</span><div className="selection-actions">{nav!=="trash"&&canEdit&&<button className="selection-move" onClick={()=>setDialog({kind:"move",ids:[...selected]})} disabled={busy}><FolderOpen size={14}/>移动到文件夹</button>}{canEdit&&<button onClick={()=>void bulk()} disabled={busy}><Trash2 size={14}/>{nav==="trash"?"恢复":"移至回收站"}</button>}{nav==="trash"&&owner&&<button className="danger-text selection-purge" onClick={()=>setDialog({kind:"trash-confirm",mode:"selected",count:selected.length,ids:[...selected]})} disabled={busy}><Trash2 size={14}/>永久删除所选</button>}<button className="selection-cancel" onClick={()=>setSelected([])}>取消选择</button></div></div>}
-{loading?<div className="loading-state"><LoaderCircle className="spin" size={24}/><span>正在打开你的文件空间…</span></div>:files.length===0?<div className={"empty-state "+(folders.length?"compact":"")}><div className="empty-illustration"><span/><FolderOpen size={42} strokeWidth={1.25}/><i><Plus size={14}/></i></div><h3>{emptyTitle}</h3><p>{emptyText}</p>{(canEdit||auth)&&!query&&nav==="all"&&<button className="button secondary" onClick={()=>{if(!login())uploadRef.current?.click();}}><Upload size={15}/>上传第一份文件</button>}<span className="empty-hint">{nav==="all"&&!query?"也可以将文件拖拽到这里":""}</span></div>:view==="list"?<div className="table-wrap"><table className="files-table"><thead><tr><th className="checkbox-cell"><input type="checkbox" aria-label="选择全部文件" checked={files.every(f=>selected.includes(f.id))} onChange={e=>setSelected(e.target.checked?files.map(f=>f.id):[])}/></th><th>文件名称</th><th className="owner-col">所有者</th><th className="date-col">最近更新</th><th className="size-col">大小</th><th className="actions-cell"/></tr></thead><tbody>{files.map(f=><tr key={f.id} className={selected.includes(f.id)?"row-selected":""}><td className="checkbox-cell"><input type="checkbox" aria-label={"选择 "+f.name} checked={selected.includes(f.id)} onChange={e=>setSelected(e.target.checked?[...selected,f.id]:selected.filter(id=>id!==f.id))}/></td><td><button className="file-name" onClick={()=>open(f)}><FileIcon file={f}/><span>{f.name}{onlineDocument(f)&&<small className="online-badge">在线文档</small>}{onlineSheet(f)&&<small className="online-badge sheet">在线表格</small>}{!onlineDocument(f)&&!onlineSheet(f)&&f.version>1&&<small>v{f.version}</small>}</span>{f.starred&&<Star className="star-filled" size={13} fill="currentColor"/>}</button></td><td className="owner-col"><div className="owner-cell"><Avatar name={f.ownerName} tiny/>{f.ownerId===data?.user.id?"我":f.ownerName}</div></td><td className="date-col muted">{date(f.updatedAt)}</td><td className="size-col muted">{bytes(f.size)}</td><td className="actions-cell"><div className="row-actions">{!f.trashed&&<button className={"icon-button small star-action "+(f.starred?"is-starred":"")} aria-label={f.starred?"取消 "+f.name+" 星标":"为 "+f.name+" 添加星标"} onClick={()=>void patch(f,{starred:!f.starred})}><Star size={15} fill={f.starred?"currentColor":"none"}/></button>}<button className="icon-button small" aria-label={f.name+" 更多操作"} onClick={e=>{e.stopPropagation();setMenu(menu===f.id?null:f.id);}}><MoreHorizontal size={18}/></button>{menu===f.id&&itemMenu(f)}</div></td></tr>)}</tbody></table></div>:<div className="file-grid">{files.map(f=><div className="file-card" key={f.id}><button className="file-card-main" onClick={()=>open(f)}><div className={"file-card-preview "+kind(f)}><FileIcon file={f} large/></div><strong>{f.name}</strong><p>{bytes(f.size)}<span>·</span>{date(f.updatedAt)}</p></button><div className="file-card-menu"><button className="icon-button small" aria-label={f.name+" 更多操作"} onClick={e=>{e.stopPropagation();setMenu(menu===f.id?null:f.id);}}><MoreHorizontal size={18}/></button>{menu===f.id&&itemMenu(f)}</div></div>)}</div>}
-<div className="table-footer"><span>{visible.length} 个项目{selected.length?" · 已选择 "+selected.length+" 个":""}</span><span><CheckCheck size={14}/>{connection==="connected"?"所有更改已同步至云端":auth?"登录后安全保存至云端":connection==="disconnected"?"连接中断，等待重新同步":"正在连接云端"}</span></div></section><div className="bottom-note"><ShieldCheck size={14}/>让每一个想法，都有下文。<span>有序 · 安全 · 协作</span></div></section>
-<aside className="right-rail"><section className="team-card"><div className="section-heading"><h2>团队空间</h2><Users size={17}/></div><p>让同伴加入，协作从这里开始。</p><div className="team-faces">{data?.members.slice(0,4).map((m,i)=><Avatar key={m.id} name={m.name} index={i}/>)}<button aria-label="邀请伙伴" onClick={team}><Plus size={16}/></button><span>{data?data.members.length+" 位团队成员":"期待你的第一位伙伴"}</span></div><button className="invite-button" onClick={team}><UserPlus size={15}/>{owner||auth?"邀请成员":"查看团队"}</button></section><section className="activity-card" id="activity-panel"><div className="section-heading"><h2>协作动态</h2><span className={"live-label "+(connection==="disconnected"?"offline":"")}><i/>{connection==="connected"?"自动同步":connection==="disconnected"?"同步中断":"正在连接"}</span></div><div className="activity-rule"/>{data?.activities.length?<div className="activity-list">{data.activities.slice(0,6).map((a,i)=><div className="activity-item" key={a.id}><span className={"activity-marker color-"+i%4}>{/上传|upload/i.test(a.action)?<Upload size={13}/>: /评论|comment/i.test(a.action)?<MessageSquare size={13}/>:<Folder size={13}/>}</span><div><p><strong>{a.actor===data.user.name?"你":a.actor}</strong> {a.action}</p><span className="activity-target">{a.target}</span><time>{ago(a.createdAt)}</time></div></div>)}</div>:<div className="activity-empty"><span><Clock3 size={23} strokeWidth={1.4}/></span><h3>每一步，都有迹可循</h3><p>文件上传、更新与评论<br/>将在这里自动呈现。</p><div className="activity-placeholder"><i/><span/><span/></div></div>}<div className="sync-foot"><span className={"status-dot "+(connection==="connected"?"":"disconnected")}/>{synced?"上次成功同步 "+synced.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"}):"团队动态，自动保持更新"}</div></section><section className="tip-card"><span className="tip-icon"><Sparkles size={17}/></span><div><h3>一起编辑，自动保存</h3><p>新建在线文档后，成员可同时编辑。文档中的保存状态会告诉你更改是否已同步。</p><button onClick={()=>navigate("starred")}>看看星标文件<ArrowRight size={13}/></button></div></section></aside></div></main></div>
-{drag&&<div className="drop-overlay"><div className="docs-drop-panel"><span className="docs-drop-badge"><CloudUpload size={40} strokeWidth={1.4}/></span><h2>放下文件，灵感即刻归位</h2><p>上传至 {currentFolder?.name||"全部文件"}</p><span className="docs-drop-limit">单个文件不超过 20 MB · 支持多选</span><button className="button secondary" onClick={cancelDrag}>取消上传</button></div></div>}
-{toast&&<div className={"toast "+(toast.error?"error":"")} role="status">{toast.error?<CircleHelp size={18}/>:<Check size={18}/>}<span>{toast.text}</span><button aria-label="关闭提示" onClick={()=>setToast(null)}><X size={15}/></button></div>}
+              <div className="file-controls">
+                <div className="type-tabs" role="tablist" aria-label="文件类型">
+                  {types.map((t) => (
+                    <button
+                      key={t.id}
+                      role="tab"
+                      aria-selected={filter === t.id}
+                      className={filter === t.id ? "selected" : ""}
+                      onClick={() => setFilter(t.id)}
+                    >
+                      <t.icon size={15} />
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="view-toggle">
+                  <button
+                    className={view === "grid" ? "selected" : ""}
+                    onClick={() => setView("grid")}
+                    aria-label="网格视图"
+                  >
+                    <Grid2X2 size={17} />
+                  </button>
+                  <button
+                    className={view === "list" ? "selected" : ""}
+                    onClick={() => setView("list")}
+                    aria-label="列表视图"
+                  >
+                    <List size={18} />
+                  </button>
+                </div>
+              </div>
+              {parent && (
+                <div className="folder-breadcrumb">
+                  <button onClick={() => setParent(null)}>全部文件</button>
+                  {crumbs.map((f) => (
+                    <span key={f.id}>
+                      <ChevronRight size={13} />
+                      <button onClick={() => setParent(f.id)}>{f.name}</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {folders.length > 0 && (
+                <section className="folder-section">
+                  <div className="section-heading">
+                    <h2>
+                      文件夹 <span>{folders.length}</span>
+                    </h2>
+                    <span>一起整理，有条不紊</span>
+                  </div>
+                  <div className="folder-grid">
+                    {folders.map((f, i) => (
+                      <div className={"folder-card tone-" + (i % 3)} key={f.id}>
+                        <button className="folder-main" onClick={() => open(f)}>
+                          <div className="folder-card-icon">
+                            <Folder
+                              size={37}
+                              strokeWidth={1.15}
+                              fill="currentColor"
+                            />
+                          </div>
+                          <h3>{f.name}</h3>
+                          <p>
+                            {data?.files.filter(
+                              (x) => x.parentId === f.id && !x.trashed
+                            ).length || 0}{" "}
+                            个项目<span>·</span>
+                            {date(f.updatedAt)}
+                          </p>
+                        </button>
+                        <div className="folder-menu-wrap">
+                          <button
+                            className="icon-button small"
+                            aria-label={f.name + " 更多操作"}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenu(menu === f.id ? null : f.id);
+                            }}
+                          >
+                            <MoreHorizontal size={18} />
+                          </button>
+                          {menu === f.id && itemMenu(f)}
+                        </div>
+                        {f.starred && (
+                          <Star
+                            className="folder-star"
+                            size={13}
+                            fill="currentColor"
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <section className="file-section">
+                <div className="section-heading file-section-heading">
+                  <h2>
+                    {query
+                      ? "搜索结果"
+                      : nav === "trash"
+                      ? "已删除文件"
+                      : "文件"}
+                    <span>{files.length}</span>
+                  </h2>
+                  <div className="file-sort">
+                    <label>
+                      <select
+                        value={sort}
+                        onChange={(e) => setSort(e.target.value)}
+                        aria-label="文件排序"
+                      >
+                        <option value="updated">最近更新 ↓</option>
+                        <option value="name">文件名称 ↓</option>
+                        <option value="size">文件大小 ↓</option>
+                      </select>
+                    </label>
+                    <button
+                      className={
+                        "icon-button small " + (refreshing ? "spin" : "")
+                      }
+                      aria-label="刷新文件"
+                      onClick={() => void load()}
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                  </div>
+                </div>
+                {selected.length > 0 && (
+                  <div className="selection-bar">
+                    <span className="selection-count">
+                      已选择 {selected.length} 个文件
+                    </span>
+                    <div className="selection-actions">
+                      {nav !== "trash" && canEdit && (
+                        <button
+                          className="selection-move"
+                          onClick={() =>
+                            setDialog({ kind: "move", ids: [...selected] })
+                          }
+                          disabled={busy}
+                        >
+                          <FolderOpen size={14} />
+                          移动到文件夹
+                        </button>
+                      )}
+                      {canEdit && (
+                        <button onClick={() => void bulk()} disabled={busy}>
+                          <Trash2 size={14} />
+                          {nav === "trash" ? "恢复" : "移至回收站"}
+                        </button>
+                      )}
+                      {nav === "trash" && owner && (
+                        <button
+                          className="danger-text selection-purge"
+                          onClick={() =>
+                            setDialog({
+                              kind: "trash-confirm",
+                              mode: "selected",
+                              count: selected.length,
+                              ids: [...selected],
+                            })
+                          }
+                          disabled={busy}
+                        >
+                          <Trash2 size={14} />
+                          永久删除所选
+                        </button>
+                      )}
+                      <button
+                        className="selection-cancel"
+                        onClick={() => setSelected([])}
+                      >
+                        取消选择
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {loading ? (
+                  <div className="loading-state">
+                    <LoaderCircle className="spin" size={24} />
+                    <span>正在加载文件…</span>
+                  </div>
+                ) : files.length === 0 ? (
+                  <div
+                    className={
+                      "empty-state " + (folders.length ? "compact" : "")
+                    }
+                  >
+                    <div className="empty-illustration">
+                      <span />
+                      <FolderOpen size={42} strokeWidth={1.25} />
+                      <i>
+                        <Plus size={14} />
+                      </i>
+                    </div>
+                    <h3>{emptyTitle}</h3>
+                    <p>{emptyText}</p>
+                    {(canEdit || auth) && !query && nav === "all" && (
+                      <button
+                        className="button secondary"
+                        onClick={() => {
+                          if (!login()) uploadRef.current?.click();
+                        }}
+                      >
+                        <Upload size={15} />
+                        上传第一份文件
+                      </button>
+                    )}
+                    <span className="empty-hint">
+                      {nav === "all" && !query ? "也可以将文件拖拽到这里" : ""}
+                    </span>
+                  </div>
+                ) : view === "list" ? (
+                  <div className="table-wrap">
+                    <table className="files-table">
+                      <thead>
+                        <tr>
+                          <th className="checkbox-cell">
+                            <input
+                              type="checkbox"
+                              aria-label="选择全部文件"
+                              checked={files.every((f) =>
+                                selected.includes(f.id)
+                              )}
+                              onChange={(e) =>
+                                setSelected(
+                                  e.target.checked ? files.map((f) => f.id) : []
+                                )
+                              }
+                            />
+                          </th>
+                          <th>文件名称</th>
+                          <th className="owner-col">所有者</th>
+                          <th className="date-col">最近更新</th>
+                          <th className="size-col">大小</th>
+                          <th className="actions-cell" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {files.map((f) => (
+                          <tr
+                            key={f.id}
+                            className={
+                              selected.includes(f.id) ? "row-selected" : ""
+                            }
+                          >
+                            <td className="checkbox-cell">
+                              <input
+                                type="checkbox"
+                                aria-label={"选择 " + f.name}
+                                checked={selected.includes(f.id)}
+                                onChange={(e) =>
+                                  setSelected(
+                                    e.target.checked
+                                      ? [...selected, f.id]
+                                      : selected.filter((id) => id !== f.id)
+                                  )
+                                }
+                              />
+                            </td>
+                            <td>
+                              <button
+                                className="file-name"
+                                onClick={() => open(f)}
+                              >
+                                <FileIcon file={f} />
+                                <span>
+                                  {f.name}
+                                  {onlineDocument(f) && (
+                                    <small className="online-badge">
+                                      在线文档
+                                    </small>
+                                  )}
+                                  {onlineSheet(f) && (
+                                    <small className="online-badge sheet">
+                                      在线表格
+                                    </small>
+                                  )}
+                                  {onlineArtifact(f) && (
+                                    <small className="online-badge artifact">
+                                      {artifactLabel(f)}
+                                    </small>
+                                  )}
+                                  {!onlineDocument(f) &&
+                                    !onlineSheet(f) &&
+                                    !onlineArtifact(f) &&
+                                    f.version > 1 && (
+                                      <small>v{f.version}</small>
+                                    )}
+                                </span>
+                                {f.starred && (
+                                  <Star
+                                    className="star-filled"
+                                    size={13}
+                                    fill="currentColor"
+                                  />
+                                )}
+                              </button>
+                            </td>
+                            <td className="owner-col">
+                              <div className="owner-cell">
+                                <Avatar name={f.ownerName} tiny />
+                                {f.ownerId === data?.user.id
+                                  ? "我"
+                                  : f.ownerName}
+                              </div>
+                            </td>
+                            <td className="date-col muted">
+                              {date(f.updatedAt)}
+                            </td>
+                            <td className="size-col muted">{bytes(f.size)}</td>
+                            <td className="actions-cell">
+                              <div className="row-actions">
+                                {!f.trashed && (
+                                  <button
+                                    className={
+                                      "icon-button small star-action " +
+                                      (f.starred ? "is-starred" : "")
+                                    }
+                                    aria-label={
+                                      f.starred
+                                        ? "取消 " + f.name + " 星标"
+                                        : "为 " + f.name + " 添加星标"
+                                    }
+                                    onClick={() =>
+                                      void patch(f, { starred: !f.starred })
+                                    }
+                                  >
+                                    <Star
+                                      size={15}
+                                      fill={f.starred ? "currentColor" : "none"}
+                                    />
+                                  </button>
+                                )}
+                                <button
+                                  className="icon-button small"
+                                  aria-label={f.name + " 更多操作"}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMenu(menu === f.id ? null : f.id);
+                                  }}
+                                >
+                                  <MoreHorizontal size={18} />
+                                </button>
+                                {menu === f.id && itemMenu(f)}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="file-grid">
+                    {files.map((f) => (
+                      <div className="file-card" key={f.id}>
+                        <button
+                          className="file-card-main"
+                          onClick={() => open(f)}
+                        >
+                          <div
+                            className={
+                              "file-card-preview " +
+                              kind(f) +
+                              ((kind(f) === "image" || kind(f) === "video") &&
+                              !f.trashed
+                                ? " has-cover"
+                                : "")
+                            }
+                          >
+                            {!f.trashed && kind(f) === "image" && (
+                              <img
+                                className="file-card-cover"
+                                src={"/api/files/" + f.id + "?inline=1"}
+                                alt={f.name + " 封面"}
+                                loading="lazy"
+                                onError={(event) => {
+                                  event.currentTarget.style.display = "none";
+                                }}
+                              />
+                            )}
+                            {!f.trashed && kind(f) === "video" && (
+                              <video
+                                className="file-card-cover"
+                                src={"/api/files/" + f.id + "?inline=1"}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                aria-label={f.name + " 视频封面"}
+                                onLoadedMetadata={(event) => {
+                                  const video = event.currentTarget;
+                                  if (video.duration > 0.1)
+                                    video.currentTime = 0.1;
+                                }}
+                                onError={(event) => {
+                                  event.currentTarget.style.display = "none";
+                                }}
+                              />
+                            )}
+                            <FileIcon file={f} large />
+                          </div>
+                          <strong>{f.name}</strong>
+                          <p>
+                            {bytes(f.size)}
+                            <span>·</span>
+                            {date(f.updatedAt)}
+                          </p>
+                        </button>
+                        <div className="file-card-menu">
+                          <button
+                            className="icon-button small"
+                            aria-label={f.name + " 更多操作"}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenu(menu === f.id ? null : f.id);
+                            }}
+                          >
+                            <MoreHorizontal size={18} />
+                          </button>
+                          {menu === f.id && itemMenu(f)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="table-footer">
+                  <span>
+                    {visible.length} 个项目
+                    {selected.length
+                      ? " · 已选择 " + selected.length + " 个"
+                      : ""}
+                  </span>
+                  <span>
+                    <CheckCheck size={14} />
+                    {connection === "connected"
+                      ? "所有更改已同步至云端"
+                      : auth
+                      ? "登录后安全保存至云端"
+                      : connection === "disconnected"
+                      ? "连接中断，等待重新同步"
+                      : "正在连接云端"}
+                  </span>
+                </div>
+              </section>
+              <div className="bottom-note">
+                <ShieldCheck size={14} />
+                文件仅对空间成员可见<span>自动保存</span>
+              </div>
+            </section>
+            <aside className="right-rail">
+              <section className="team-card">
+                <div className="section-heading">
+                  <h2>团队空间</h2>
+                  <Users size={17} />
+                </div>
+                {data?.workspace.personal || !data ? (
+                  <div className="team-launch-card">
+                    <div className="team-launch-art">
+                      <Folder size={26} />
+                      <span>
+                        <Users size={14} />
+                      </span>
+                    </div>
+                    <strong>需要多人协作？</strong>
+                    <p>创建或加入团队空间，共享文件并分配成员权限。</p>
+                    <button
+                      className="invite-button"
+                      onClick={() => window.location.assign("/spaces")}
+                    >
+                      <Users size={15} />
+                      打开团队空间
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <p>{data.workspace.name}</p>
+                    <div className="team-faces">
+                      {data.members.slice(0, 4).map((m, i) => (
+                        <Avatar
+                          key={m.id}
+                          name={m.name}
+                          index={i}
+                          style={m.avatarStyle}
+                          src={m.avatarUrl}
+                        />
+                      ))}
+                      <button aria-label="邀请伙伴" onClick={team}>
+                        <Plus size={16} />
+                      </button>
+                      <span>{data.members.length} 位团队成员</span>
+                    </div>
+                    {data.members.length > 0 && (
+                      <div className="team-card-roster">
+                        {data.members.slice(0, 3).map((member, index) => (
+                          <button key={member.id} type="button" onClick={team}>
+                            <Avatar
+                              name={member.name}
+                              tiny
+                              index={index}
+                              style={member.avatarStyle}
+                              src={member.avatarUrl}
+                            />
+                            <span>
+                              <strong>
+                                {member.name}
+                                {member.id === data.user.id ? "（我）" : ""}
+                              </strong>
+                              <small>
+                                {member.role === "owner"
+                                  ? "队长"
+                                  : member.role === "editor"
+                                  ? "成员 · 可编辑"
+                                  : "成员 · 只读"}
+                              </small>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <button className="invite-button" onClick={team}>
+                      <UserPlus size={15} />
+                      {owner || auth ? "管理团队与邀请" : "查看团队成员"}
+                    </button>
+                  </>
+                )}
+              </section>
+              <section className="activity-card" id="activity-panel">
+                <div className="section-heading">
+                  <h2>协作动态</h2>
+                  <span
+                    className={
+                      "live-label " +
+                      (connection === "disconnected" ? "offline" : "")
+                    }
+                  >
+                    <i />
+                    {connection === "connected"
+                      ? "自动同步"
+                      : connection === "disconnected"
+                      ? "同步中断"
+                      : "正在连接"}
+                  </span>
+                </div>
+                <div className="activity-rule" />
+                {data?.activities.length ? (
+                  <div className="activity-list">
+                    {data.activities.slice(0, 6).map((a, i) => (
+                      <div className="activity-item" key={a.id}>
+                        <span className={"activity-marker color-" + (i % 4)}>
+                          {/上传|upload/i.test(a.action) ? (
+                            <Upload size={13} />
+                          ) : /评论|comment/i.test(a.action) ? (
+                            <MessageSquare size={13} />
+                          ) : (
+                            <Folder size={13} />
+                          )}
+                        </span>
+                        <div>
+                          <p>
+                            <strong>
+                              {a.actor === data.user.name ? "你" : a.actor}
+                            </strong>{" "}
+                            {a.action}
+                          </p>
+                          <span className="activity-target">{a.target}</span>
+                          <time>{ago(a.createdAt)}</time>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="activity-empty">
+                    <span>
+                      <Clock3 size={23} strokeWidth={1.4} />
+                    </span>
+                    <h3>还没有动态</h3>
+                    <p>文件上传、编辑和评论记录会显示在这里。</p>
+                    <div className="activity-placeholder">
+                      <i />
+                      <span />
+                      <span />
+                    </div>
+                  </div>
+                )}
+                <div className="sync-foot">
+                  <span
+                    className={
+                      "status-dot " +
+                      (connection === "connected" ? "" : "disconnected")
+                    }
+                  />
+                  {synced
+                    ? "上次成功同步 " +
+                      synced.toLocaleTimeString("zh-CN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "正在等待同步"}
+                </div>
+              </section>
+              <section className="tip-card">
+                <span className="tip-icon">
+                  <CheckCheck size={17} />
+                </span>
+                <div>
+                  <h3>协作编辑自动保存</h3>
+                  <p>
+                    成员可以同时编辑同一份文档，保存状态会显示更改是否已同步。
+                  </p>
+                  <button onClick={() => window.location.assign("/guide")}>
+                    查看完整使用指南
+                    <ArrowRight size={13} />
+                  </button>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </main>
+      </div>
+      {drag && (
+        <div className="drop-overlay">
+          <div className="docs-drop-panel">
+            <span className="docs-drop-badge">
+              <CloudUpload size={40} strokeWidth={1.4} />
+            </span>
+            <h2>释放以上传文件</h2>
+            <p>上传至 {currentFolder?.name || "全部文件"}</p>
+            <span className="docs-drop-limit">
+              单个文件不超过 20 MB · 支持多选
+            </span>
+            <button className="button secondary" onClick={cancelDrag}>
+              取消上传
+            </button>
+          </div>
+        </div>
+      )}
+      {toast && (
+        <div className={"toast " + (toast.error ? "error" : "")} role="status">
+          {toast.error ? <CircleHelp size={18} /> : <Check size={18} />}
+          <span>{toast.text}</span>
+          <button aria-label="关闭提示" onClick={() => setToast(null)}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
-{preview&&<FilePreview file={preview} onClose={closePreview}/>}
-{dialog&&<div className="modal-overlay" onClick={e=>{if(e.target===e.currentTarget)setDialog(null);}}><div ref={modalRef} className={"modal "+(dialog.kind==="detail"||dialog.kind==="team"||dialog.kind==="move"?"modal-wide":"")} role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button className="modal-close icon-button" aria-label="关闭弹窗" onClick={()=>setDialog(null)}><X size={20}/></button>
-{(dialog.kind==="folder"||dialog.kind==="rename"||dialog.kind==="document"||dialog.kind==="sheet")&&<form onSubmit={saveName}><span className="modal-symbol">{dialog.kind==="sheet"?<Table size={25}/>:<FolderPlus size={25}/>}</span><h2 id="dialog-title">{dialog.kind==="document"?"新建在线文档":dialog.kind==="sheet"?"新建在线表格":dialog.kind==="folder"?"新建文件夹":"重命名文件"}</h2><p>{dialog.kind==="document"?"创建后即可编辑，空间中的伙伴可按权限一起协作。":dialog.kind==="sheet"?"像 Excel 一样整理数据，支持加行加列与简单公式，伙伴可一起编辑。":dialog.kind==="folder"?"创建文件夹，让团队的工作更有条理。":"一个清晰的名字，让文件更容易被找到。"}</p><label className="form-label">{dialog.kind==="document"?"文档标题":dialog.kind==="sheet"?"表格标题":dialog.kind==="folder"?"文件夹名称":"文件名称"}<input value={name} onChange={e=>setName(e.target.value)} placeholder={dialog.kind==="document"?"例如：周会纪要、需求方案":dialog.kind==="sheet"?"例如：项目排期、季度预算":dialog.kind==="folder"?"例如：品牌设计、项目资料":"输入新的名称"} maxLength={180} required/></label><div className="modal-footer"><button type="button" className="button secondary" onClick={()=>setDialog(null)}>取消</button><button className="button primary" disabled={busy||!name.trim()}>{busy?<LoaderCircle className="spin" size={16}/>:<Check size={16}/>} {dialog.kind==="document"||dialog.kind==="sheet"?"创建并打开":dialog.kind==="folder"?"创建文件夹":"保存名称"}</button></div></form>}
-{dialog.kind==="workspace"&&<><span className="modal-symbol"><Cloud size={25}/></span><h2 id="dialog-title">选择你的工作空间</h2><p>在不同团队间切换，让每一份工作各得其所。</p><div className="workspace-list">{(data?.workspaces||[]).map(space=><button key={space.id} className={"workspace-option "+(space.id===data?.workspace.id?"current":"")} disabled={busy} onClick={()=>void switchWorkspace(space.id)}><span className="workspace-option-icon"><Users size={19}/></span><span><strong>{space.name}</strong><small>{space.role==="owner"?"所有者":space.role==="editor"?"可编辑":"仅查看"}</small></span>{space.id===data?.workspace.id?<Check size={18}/>:busy?<LoaderCircle className="spin" size={16}/>:<ChevronRight size={16}/>}</button>)}</div><button className="workspace-manage" onClick={()=>setDialog({kind:"team"})}><Users size={16}/>管理当前团队<ArrowRight size={15}/></button></>}
-{dialog.kind==="team"&&<><span className="modal-symbol"><Users size={25}/></span><h2 id="dialog-title">好伙伴，一起加入</h2><p>{data?.workspace.name} · {data?.members.length||0} 位成员</p><div className="members-list">{data?.members.map((m,i)=><div className="member-row" key={m.id}><Avatar name={m.name} index={i}/><div><strong>{m.name}{m.id===data.user.id?"（我）":""}</strong><small>{m.email}</small></div>{owner&&m.role!=="owner"?<><select aria-label={m.name+" 的权限"} value={m.role} onChange={async e=>{try{await mutate("/api/members/"+m.id,"PATCH",{role:e.target.value});await load(true);notify("成员权限已更新");}catch(e){notify(e instanceof Error?e.message:"更新失败",true);}}}><option value="editor">可编辑</option><option value="viewer">仅查看</option></select><button className="icon-button danger-text" aria-label={"移除 "+m.name} onClick={async()=>{try{await mutate("/api/members/"+m.id,"DELETE");await load(true);notify("成员已移出团队");}catch(e){notify(e instanceof Error?e.message:"移除失败",true);}}}><X size={15}/></button></>:<span className="member-role">{m.role==="owner"?"所有者":m.role==="editor"?"可编辑":"仅查看"}</span>}</div>)}</div>{owner?<div className="invite-section"><h3><Link2 size={17}/>通过链接邀请</h3><p>将邀请链接发给团队成员，对方登录或注册云合账号后打开链接即可加入空间。</p><div className="invite-controls"><select value={inviteRole} onChange={e=>{setInviteRole(e.target.value);setInviteLink("");}} aria-label="邀请成员权限"><option value="editor">可编辑 · 上传、管理与评论</option><option value="viewer">仅查看 · 浏览与下载</option></select><button className="button primary" disabled={busy} onClick={()=>void createInvite()}>{busy?<LoaderCircle size={16} className="spin"/>:<Link2 size={16}/>}生成链接</button></div>{inviteLink&&<div className="copy-link"><input readOnly value={inviteLink} aria-label="邀请链接" onFocus={e=>e.target.select()}/><button onClick={()=>void copy()}>{copied?<Check size={16}/>:<Copy size={16}/>} {copied?"已复制":"复制"}</button></div>}</div>:<div className="info-note"><ShieldCheck size={17}/>工作空间所有者可以邀请成员和管理权限。</div>}</>}
-{dialog.kind==="detail"&&<><div className="detail-heading"><FileIcon file={dialog.file} large/><div><h2 id="dialog-title">{dialog.file.name}</h2><p>{bytes(dialog.file.size)} · {dialog.file.ownerName} · v{dialog.file.version||1}</p></div></div><div className="detail-info"><span>最后更新<strong>{new Date(dialog.file.updatedAt).toLocaleString("zh-CN")}</strong></span><span>文件类型<strong>{dialog.file.kind==="folder"?"文件夹":dialog.file.mime||"文件"}</strong></span></div>{dialog.file.kind==="file"&&!dialog.file.trashed&&!onlineSheet(dialog.file)&&<a className="button secondary download-button" href={"/api/files/"+dialog.file.id} download><ArrowDownToLine size={16}/>下载文件</a>}<div className="comments-heading"><h3><MessageSquare size={17}/>围绕文件，展开协作</h3><span>{comments.length} 条评论</span></div><div className="comments-list">{comments.length?comments.map(c=><div className="comment" key={c.id}><Avatar name={c.authorName||"成员"} tiny/><div><strong>{c.authorName||"团队成员"}<time>{ago(c.createdAt)}</time></strong><p>{c.body}</p></div></div>):<div className="comment-empty"><MessageSquare size={24} strokeWidth={1.3}/><p>还没有评论，让讨论从这里开始。</p></div>}</div>{canEdit&&!dialog.file.trashed&&<form className="comment-form" onSubmit={sendComment}><textarea aria-label="评论内容" placeholder="写下你的想法，与团队交流…" value={comment} onChange={e=>setComment(e.target.value)} maxLength={4000}/><div><span>对工作空间成员可见</span><button className="button primary" disabled={busy||!comment.trim()}><Send size={15}/>发送评论</button></div></form>}</>}
-{dialog.kind==="help"&&<><span className="modal-symbol"><Cloud size={26}/></span><h2 id="dialog-title">云合文档使用指南</h2><p>新建在线文档，和团队一起编辑、讨论与整理。</p><div className="guide-list"><div><Upload size={19}/><span><strong>创建与编辑文档</strong><p>点击「新建文档」或选择模板，即可在线写作。标题、段落、列表与引用支持格式设置，更改自动保存。原有文件仍可上传和下载。</p></span></div><div><Users size={19}/><span><strong>邀请你的伙伴</strong><p>所有者可创建邀请链接，选择「可编辑」或「仅查看」权限。伙伴登录或注册账号后打开链接即可加入。</p></span></div><div><MessageSquare size={19}/><span><strong>围绕文件展开讨论</strong><p>打开文件详情，添加评论。团队的变更会自动同步到工作空间。</p></span></div><div><Trash2 size={19}/><span><strong>放心整理，随时恢复</strong><p>文件移入回收站后可恢复。给常用文件添加星标，让重要内容一眼可见。</p></span></div></div><button className="button primary full-width" onClick={()=>setDialog(null)}>开始协作<ArrowRight size={16}/></button></>}
-{dialog.kind==="trash-confirm"&&<><span className="modal-symbol danger"><Trash2 size={25}/></span><h2 id="dialog-title">{dialog.mode==="all"?"清空回收站？":"永久删除所选文件？"}</h2><p>{dialog.mode==="all"?"回收站中的 "+dialog.count+" 个项目将被永久删除，无法恢复。":"选中的 "+dialog.count+" 个文件将被永久删除，无法恢复。"}</p><div className="danger-note"><CircleHelp size={16}/>此操作不可撤销，请确认这些文件不再需要。</div><div className="modal-footer"><button type="button" className="button secondary" onClick={()=>setDialog(null)} disabled={busy}>取消</button><button type="button" className="button danger-solid" onClick={()=>void confirmPurge()} disabled={busy}>{busy?<LoaderCircle className="spin" size={16}/>:<Trash2 size={16}/>}永久删除</button></div></>}
-{dialog.kind==="move"&&<><span className="modal-symbol"><FolderOpen size={25}/></span><h2 id="dialog-title">移动到文件夹</h2><p>选择一个目标文件夹，将 {dialog.ids.length} 个文件移动过去。</p><div className="move-folder-list" role="listbox" aria-label="目标文件夹"><button type="button" role="option" aria-selected={parent===null} className={"move-folder-option "+(parent===null?"current":"")} disabled={busy} onClick={()=>void moveSelected(null,dialog.ids)}><span className="move-folder-icon"><FolderOpen size={18}/></span><span><strong>全部文件</strong><small>根目录{parent===null?" · 当前目录":""}</small></span>{busy?<LoaderCircle className="spin" size={16}/>:<ChevronRight size={16}/>}</button>{moveFolders.map(f=><button key={f.id} type="button" role="option" aria-selected={parent===f.id} className={"move-folder-option "+(parent===f.id?"current":"")} disabled={busy} onClick={()=>void moveSelected(f.id,dialog.ids)}><span className="move-folder-icon"><Folder size={18}/></span><span><strong>{f.name}</strong><small>{folderPath(f,data?.files||[])}{parent===f.id?" · 当前目录":""}</small></span>{busy?<LoaderCircle className="spin" size={16}/>:<ChevronRight size={16}/>}</button>)}{!moveFolders.length&&<div className="move-empty">还没有可用的文件夹，请先在首页新建一个文件夹。</div>}</div><div className="modal-footer"><button type="button" className="button secondary" onClick={()=>setDialog(null)} disabled={busy}>取消</button></div></>}
-</div></div>}
-</div>;
+      {preview && <FilePreview file={preview} onClose={closePreview} />}
+      {dialog && dialog.kind !== "team" && (
+        <div
+          className="modal-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDialog(null);
+          }}
+        >
+          <div
+            ref={modalRef}
+            className={
+              "modal " +
+              (dialog.kind === "detail" || dialog.kind === "move"
+                ? "modal-wide"
+                : "")
+            }
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dialog-title"
+          >
+            <button
+              className="modal-close icon-button"
+              aria-label="关闭弹窗"
+              onClick={() => setDialog(null)}
+            >
+              <X size={20} />
+            </button>
+            {dialog.kind === "rename" && (
+              <form onSubmit={saveName}>
+                <span className="modal-symbol">
+                  <FileText size={25} />
+                </span>
+                <h2 id="dialog-title">重命名文件</h2>
+                <p>一个清晰的名字，让文件更容易被找到。</p>
+                <label className="form-label">
+                  文件名称
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="输入新的名称"
+                    maxLength={180}
+                    required
+                  />
+                </label>
+                <div className="modal-footer">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setDialog(null)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    className="button primary"
+                    disabled={busy || !name.trim()}
+                  >
+                    {busy ? (
+                      <LoaderCircle className="spin" size={16} />
+                    ) : (
+                      <Check size={16} />
+                    )}{" "}
+                    保存名称
+                  </button>
+                </div>
+              </form>
+            )}
+            {dialog.kind === "detail" && (
+              <>
+                <div className="detail-heading">
+                  <FileIcon file={dialog.file} large />
+                  <div>
+                    <h2 id="dialog-title">{dialog.file.name}</h2>
+                    <p>
+                      {bytes(dialog.file.size)} · {dialog.file.ownerName} · v
+                      {dialog.file.version || 1}
+                    </p>
+                  </div>
+                </div>
+                <div className="detail-info">
+                  <span>
+                    最后更新
+                    <strong>
+                      {new Date(dialog.file.updatedAt).toLocaleString("zh-CN")}
+                    </strong>
+                  </span>
+                  <span>
+                    文件类型
+                    <strong>
+                      {dialog.file.kind === "folder"
+                        ? "文件夹"
+                        : onlineArtifact(dialog.file)
+                        ? artifactLabel(dialog.file)
+                        : dialog.file.mime || "文件"}
+                    </strong>
+                  </span>
+                </div>
+                {dialog.file.kind === "file" &&
+                  !dialog.file.trashed &&
+                  !onlineSheet(dialog.file) &&
+                  !onlineDocument(dialog.file) &&
+                  !onlineArtifact(dialog.file) && (
+                    <a
+                      className="button secondary download-button"
+                      href={"/api/files/" + dialog.file.id}
+                      download
+                    >
+                      <ArrowDownToLine size={16} />
+                      下载文件
+                    </a>
+                  )}
+                <div className="comments-heading">
+                  <h3>
+                    <MessageSquare size={17} />
+                    围绕文件，展开协作
+                  </h3>
+                  <span>{comments.length} 条评论</span>
+                </div>
+                <div className="comments-list">
+                  {comments.length ? (
+                    comments.map((c) => (
+                      <div className="comment" key={c.id}>
+                        <Avatar name={c.authorName || "成员"} tiny />
+                        <div>
+                          <strong>
+                            {c.authorName || "团队成员"}
+                            <time>{ago(c.createdAt)}</time>
+                          </strong>
+                          <p>{c.body}</p>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="comment-empty">
+                      <MessageSquare size={24} strokeWidth={1.3} />
+                      <p>还没有评论。</p>
+                    </div>
+                  )}
+                </div>
+                {canEdit && !dialog.file.trashed && (
+                  <form className="comment-form" onSubmit={sendComment}>
+                    <textarea
+                      aria-label="评论内容"
+                      placeholder="输入评论…"
+                      value={comment}
+                      onChange={(e) => setComment(e.target.value)}
+                      maxLength={4000}
+                    />
+                    <div>
+                      <span>对工作空间成员可见</span>
+                      <button
+                        className="button primary"
+                        disabled={busy || !comment.trim()}
+                      >
+                        <Send size={15} />
+                        发送评论
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
+            {dialog.kind === "trash-confirm" && (
+              <>
+                <span className="modal-symbol danger">
+                  <Trash2 size={25} />
+                </span>
+                <h2 id="dialog-title">
+                  {dialog.mode === "all"
+                    ? "清空回收站？"
+                    : "永久删除所选文件？"}
+                </h2>
+                <p>
+                  {dialog.mode === "all"
+                    ? "回收站中的 " +
+                      dialog.count +
+                      " 个项目将被永久删除，无法恢复。"
+                    : "选中的 " +
+                      dialog.count +
+                      " 个文件将被永久删除，无法恢复。"}
+                </p>
+                <div className="danger-note">
+                  <CircleHelp size={16} />
+                  此操作不可撤销，请确认这些文件不再需要。
+                </div>
+                <div className="modal-footer">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setDialog(null)}
+                    disabled={busy}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="button danger-solid"
+                    onClick={() => void confirmPurge()}
+                    disabled={busy}
+                  >
+                    {busy ? (
+                      <LoaderCircle className="spin" size={16} />
+                    ) : (
+                      <Trash2 size={16} />
+                    )}
+                    永久删除
+                  </button>
+                </div>
+              </>
+            )}
+            {dialog.kind === "move" && (
+              <>
+                <span className="modal-symbol">
+                  <FolderOpen size={25} />
+                </span>
+                <h2 id="dialog-title">移动到文件夹</h2>
+                <p>
+                  选择一个目标文件夹，将 {dialog.ids.length} 个文件移动过去。
+                </p>
+                <div
+                  className="move-folder-list"
+                  role="listbox"
+                  aria-label="目标文件夹"
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={parent === null}
+                    className={
+                      "move-folder-option " + (parent === null ? "current" : "")
+                    }
+                    disabled={busy}
+                    onClick={() => void moveSelected(null, dialog.ids)}
+                  >
+                    <span className="move-folder-icon">
+                      <FolderOpen size={18} />
+                    </span>
+                    <span>
+                      <strong>全部文件</strong>
+                      <small>
+                        根目录{parent === null ? " · 当前目录" : ""}
+                      </small>
+                    </span>
+                    {busy ? (
+                      <LoaderCircle className="spin" size={16} />
+                    ) : (
+                      <ChevronRight size={16} />
+                    )}
+                  </button>
+                  {moveFolders.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="option"
+                      aria-selected={parent === f.id}
+                      className={
+                        "move-folder-option " +
+                        (parent === f.id ? "current" : "")
+                      }
+                      disabled={busy}
+                      onClick={() => void moveSelected(f.id, dialog.ids)}
+                    >
+                      <span className="move-folder-icon">
+                        <Folder size={18} />
+                      </span>
+                      <span>
+                        <strong>{f.name}</strong>
+                        <small>
+                          {folderPath(f, data?.files || [])}
+                          {parent === f.id ? " · 当前目录" : ""}
+                        </small>
+                      </span>
+                      {busy ? (
+                        <LoaderCircle className="spin" size={16} />
+                      ) : (
+                        <ChevronRight size={16} />
+                      )}
+                    </button>
+                  ))}
+                  {!moveFolders.length && (
+                    <div className="move-empty">
+                      还没有可用的文件夹，请先在首页新建一个文件夹。
+                    </div>
+                  )}
+                </div>
+                <div className="modal-footer">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setDialog(null)}
+                    disabled={busy}
+                  >
+                    取消
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {createOpen && (
+        <CreateCenter
+          open
+          parentName={currentFolder?.name}
+          busy={busy}
+          onClose={() => setCreateOpen(false)}
+          onCreateDocument={(title, template) =>
+            createFromCenter("document", title, template)
+          }
+          onCreateSheet={(title, template) =>
+            createFromCenter("sheet", title, template)
+          }
+          onCreateArtifact={(type, title, template) =>
+            createFromCenter(type, title, template)
+          }
+          onCreateFolder={(title) => createFromCenter("folder", title, "blank")}
+          onUpload={() => uploadRef.current?.click()}
+        />
+      )}
+      {dialog?.kind === "team" && data && (
+        <TeamDialog
+          spaceId={data.workspace.id}
+          workspaceName={data.workspace.name}
+          members={data.members}
+          currentUserId={data.user.id}
+          isOwner={!!owner}
+          onClose={() => setDialog(null)}
+          onRefresh={async () => {
+            await load(true);
+          }}
+          onNotice={notify}
+        />
+      )}
+    </div>
+  );
 }

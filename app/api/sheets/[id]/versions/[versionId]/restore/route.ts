@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { api, context, getFile, HttpError, json, mutation, writable } from "@/app/server/store";
+import { api, context, getFile, HttpError, json, mutation, owner } from "@/app/server/store";
 import { SHEET_MIME } from "@/app/server/sheets";
 import {
   buildSheetSnapshot,
@@ -22,7 +22,7 @@ export async function POST(request: Request, route: RestoreRoute) {
     const ctx = await context(id);
     const file = await getFile(ctx, id);
     if (file.mime !== SHEET_MIME) throw new HttpError(404, "表格不存在或你没有访问权限。");
-    writable(ctx);
+    owner(ctx);
     const target = await ctx.db
       .prepare("SELECT id, content, created_at AS createdAt FROM sheet_versions WHERE file_id = ? AND id = ?")
       .bind(id, versionId)

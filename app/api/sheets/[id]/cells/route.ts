@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { api, bodyWithLimit, context, getFile, HttpError, json, mutation, writable } from "@/app/server/store";
-import { assertCellInsideSheet, optionalBaseRev, SHEET_MIME, validCell, validClientId, validSheetValue, type SheetRow } from "@/app/server/sheets";
+import { assertCellInsideSheet, assertCellsUnlocked, optionalBaseRev, SHEET_MIME, validCell, validClientId, validSheetValue, type SheetRow } from "@/app/server/sheets";
 import { ensurePages, pageCellKey, pageFromQuery, requirePage } from "@/app/server/sheet-pages";
 import { parseValidationRules, validationErrorForCell } from "@/app/sheets/sheet-rules";
 import { chunkArray } from "@/app/server/sql-chunks";
@@ -38,6 +38,7 @@ export async function PATCH(request: Request, route: Params) {
       if (validation) throw new HttpError(400, validation);
       return { cell, key: pageCellKey(id, page.id, cell), value, baseRev: optionalBaseRev(item.baseRev) };
     });
+    await assertCellsUnlocked(ctx.db, id, page.id, values.map((item) => item.cell), ctx.user.id);
     const existing = new Map<string, CellRow>();
     for (const keys of chunkArray(values.map((item) => item.key), 50)) {
       const rows = await ctx.db

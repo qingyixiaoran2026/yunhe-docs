@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import PwaRegister from "./PwaRegister";
+import MessengerDock from "./MessengerDock";
 import "./globals.css";
 import "./lark-theme.css";
 
 export const metadata: Metadata = {
   title: "云合文档 · 团队协作空间",
-  description: "在线文档、多人编辑与文件管理。让团队一起书写，自动保存每一份想法。",
+  description:
+    "在线文档、在线表格与团队文件管理，支持多人实时协作、评论、历史版本和权限控制。",
   applicationName: "云合文档",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -18,7 +20,13 @@ export const metadata: Metadata = {
       { url: "/favicon.svg", type: "image/svg+xml" },
       { url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" },
     ],
-    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    apple: [
+      {
+        url: "/icons/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
     shortcut: "/favicon.svg",
   },
 };
@@ -37,7 +45,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN">
-      <body className="antialiased"><PwaRegister />{children}</body>
+      <body className="antialiased">
+        <PwaRegister />
+        <div id="app-content">{children}</div>
+        <MessengerDock />
+      </body>
     </html>
   );
 }

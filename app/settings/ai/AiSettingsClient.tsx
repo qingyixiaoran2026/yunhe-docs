@@ -15,6 +15,12 @@ type Usage = {
 };
 
 const TASK_LABELS: Record<string, string> = { polish: "润色", translate: "翻译", summarize: "摘要", formula: "公式生成" };
+const AI_PROVIDERS = {
+  openai: { label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  deepseek: { label: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
+  qwen: { label: "通义千问（兼容模式）", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus" },
+  custom: { label: "自定义 OpenAI 兼容服务", baseUrl: "", model: "" },
+} as const;
 
 export default function AiSettingsClient() {
   const [data, setData] = useState<Settings | null>(null);
@@ -24,6 +30,7 @@ export default function AiSettingsClient() {
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [provider, setProvider] = useState<keyof typeof AI_PROVIDERS>("openai");
   const [saving, setSaving] = useState(false);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [usageDays, setUsageDays] = useState(7);
@@ -38,6 +45,8 @@ export default function AiSettingsClient() {
         setData(result);
         setBaseUrl(result.baseUrl || "");
         setModel(result.model || "");
+        const lower = (result.baseUrl || "").toLowerCase();
+        setProvider(lower.includes("deepseek") ? "deepseek" : lower.includes("dashscope") ? "qwen" : lower.includes("openai.com") ? "openai" : "custom");
       })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "AI 设置加载失败"); })
       .finally(() => { if (active) setLoading(false); });
@@ -94,6 +103,15 @@ export default function AiSettingsClient() {
     } finally { setSaving(false); }
   }
 
+  function chooseProvider(next: keyof typeof AI_PROVIDERS) {
+    setProvider(next);
+    const preset = AI_PROVIDERS[next];
+    if (next !== "custom") {
+      setBaseUrl(preset.baseUrl);
+      setModel(preset.model);
+    }
+  }
+
   const maxDay = usage ? Math.max(1, ...usage.byDay.map((item) => item.count)) : 1;
   const totalTask = usage ? Math.max(1, usage.byTask.reduce((sum, item) => sum + item.count, 0)) : 1;
 
@@ -110,7 +128,8 @@ export default function AiSettingsClient() {
           <p className="ai-settings-desc">AI 助手使用当前工作空间配置的 OpenAI 兼容接口（<code>/chat/completions</code>）。API Key 会先在服务端用 AES-GCM 加密再落库，且永远不回传给浏览器；文档润色/翻译/摘要支持流式输出；每个成员 5 分钟内最多调用 30 次。</p>
           {!data.canManage && <div className="ai-settings-note"><ShieldCheck size={16}/><span>只有空间管理员可以修改 AI 配置和查看用量；你可以使用已配置的 AI 助手。</span></div>}
           <div className="ai-settings-state">{data.configured ? <span className="ai-state on"><Check size={14}/>已配置 AI 服务</span> : <span className="ai-state off">尚未配置</span>}{data.updatedAt && <small>最近更新：{new Date(data.updatedAt).toLocaleString("zh-CN")}</small>}</div>
-          <label className="ai-settings-field"><span>接口地址 Base URL</span><input type="url" aria-label="AI 接口地址" placeholder="https://api.openai.com/v1（留空使用默认）" value={baseUrl} disabled={!data.canManage} onChange={(event) => setBaseUrl(event.target.value)} maxLength={300}/></label>
+          <label className="ai-settings-field"><span>AI 服务提供商</span><select aria-label="AI 服务提供商" value={provider} disabled={!data.canManage} onChange={(event) => chooseProvider(event.target.value as keyof typeof AI_PROVIDERS)}>{Object.entries(AI_PROVIDERS).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}</select><small>DeepSeek、通义千问兼容模式和大多数国内外模型都使用 OpenAI 兼容的 <code>/chat/completions</code> 接口；Anthropic、Gemini 原生协议需要单独适配。</small></label>
+          <label className="ai-settings-field"><span>接口地址 Base URL</span><input type="url" aria-label="AI 接口地址" placeholder="https://api.openai.com/v1（留空使用默认）" value={baseUrl} disabled={!data.canManage} onChange={(event) => { setBaseUrl(event.target.value); setProvider("custom"); }} maxLength={300}/></label>
           <label className="ai-settings-field"><span>模型名称</span><input type="text" aria-label="AI 模型名称" placeholder="gpt-4o-mini（留空使用默认）" value={model} disabled={!data.canManage} onChange={(event) => setModel(event.target.value)} maxLength={100}/></label>
           <label className="ai-settings-field"><span>API Key{data.configured ? "（留空则保持不变，已加密存储）" : ""}</span><input type="password" aria-label="AI API Key" placeholder={data.configured ? "已配置，如需更换请填写新的 Key" : "至少 8 位，不含空白"} value={apiKey} disabled={!data.canManage} onChange={(event) => setApiKey(event.target.value)} maxLength={500} autoComplete="off"/></label>
           {error && <p className="ai-settings-error" role="alert">{error}</p>}

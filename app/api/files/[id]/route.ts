@@ -2,7 +2,11 @@ import { activity, api, body, checkParent, context, getFile, HttpError, json, mu
 import { DOCUMENT_MIME, documentText } from "@/app/server/documents";
 import { FILE_DELETE_CHILD_TABLES } from "@/app/server/file-cleanup";
 export const dynamic = "force-dynamic";
-export async function GET(_request: Request, route: RouteParams) {
+const INLINE_MEDIA = new Set([
+  "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif",
+  "video/mp4", "video/webm", "video/ogg",
+]);
+export async function GET(request: Request, route: RouteParams) {
   return api(async () => {
     const { id } = await route.params;
     const ctx = await context(id);
@@ -15,6 +19,19 @@ export async function GET(_request: Request, route: RouteParams) {
     if (file.kind !== "file" || !file.object_key) throw new HttpError(400, "请选择文件进行下载。");
     const object = await ctx.bucket.get(file.object_key);
     if (!object) throw new HttpError(404, "文件内容暂时不可用。");
+    const inline = new URL(request.url).searchParams.get("inline") === "1" && INLINE_MEDIA.has(file.mime);
+    if (inline) {
+      return new Response(object.body, {
+        headers: {
+          "Content-Type": file.mime,
+          "Content-Length": String(object.size),
+          "Content-Disposition": "inline",
+          "Cache-Control": "private, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "sandbox",
+        },
+      });
+    }
     await ctx.db.batch([activity(ctx, "下载了文件", file.name)]);
     const asciiName = file.name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
     const unicodeName = encodeURIComponent(file.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);

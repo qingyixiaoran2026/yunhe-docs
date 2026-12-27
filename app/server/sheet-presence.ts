@@ -6,6 +6,7 @@ export type SheetPresenceEntry = {
   pageId: string;
   cell: string;
   endCell: string | null;
+  editing: number;
   lastSeen: string;
   clientCount: number;
 };
@@ -17,8 +18,8 @@ export async function sheetPresence(ctx: Context, fileId: string): Promise<Sheet
   const cutoff = new Date(Date.now() - PRESENCE_TTL_MS).toISOString();
   const result = await ctx.db
     .prepare(
-      "SELECT userId, name, pageId, cell, endCell, lastSeen, clientCount FROM (" +
-        "SELECT p.user_id AS userId, u.name AS name, p.page_id AS pageId, p.cell AS cell, p.end_cell AS endCell, p.last_seen AS lastSeen, " +
+      "SELECT userId, name, pageId, cell, endCell, editing, lastSeen, clientCount FROM (" +
+        "SELECT p.user_id AS userId, u.name AS name, p.page_id AS pageId, p.cell AS cell, p.end_cell AS endCell, p.editing AS editing, p.last_seen AS lastSeen, " +
         "COUNT(*) OVER (PARTITION BY p.user_id) AS clientCount, " +
         "ROW_NUMBER() OVER (PARTITION BY p.user_id ORDER BY p.last_seen DESC) AS rowNumber " +
         "FROM sheet_presence p JOIN users u ON u.id = p.user_id " +
