@@ -260,7 +260,10 @@ export async function GET(request: Request) {
         detail: "工作空间 " + config.workspaceId + " · " + config.issuer,
       })
     );
-    const location = stateRow.returnTo || "/";
+    const location =
+      stateRow.returnTo && stateRow.returnTo !== "/"
+        ? stateRow.returnTo
+        : "/spaces/" + encodeURIComponent(config.workspaceId);
     const secure = isSecureRequest(request) ? "; Secure" : "";
     const stateCookie =
       SSO_STATE_COOKIE +

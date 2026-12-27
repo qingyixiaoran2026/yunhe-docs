@@ -1,4 +1,4 @@
-import { api, context, owner } from "@/app/server/store";
+import { api, context, optionalSpaceId, owner } from "@/app/server/store";
 import { auditCsv, queryAuditLog } from "@/app/server/audit";
 
 export const dynamic = "force-dynamic";
@@ -6,9 +6,12 @@ export const dynamic = "force-dynamic";
 // 导出当前筛选条件下的审计日志为 CSV（带 UTF-8 BOM，Excel 可直接打开）。
 export async function GET(request: Request) {
   return api(async () => {
-    const ctx = await context();
-    owner(ctx);
     const url = new URL(request.url);
+    const ctx = await context(
+      undefined,
+      optionalSpaceId(url.searchParams.get("spaceId"))
+    );
+    owner(ctx);
     const result = await queryAuditLog(ctx.db, ctx.workspace.id, {
       q: url.searchParams.get("q") || "",
       category: url.searchParams.get("category") || "",

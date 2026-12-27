@@ -275,6 +275,7 @@ function DocumentEditor({ id }: { id: string }) {
     role: "viewer",
     userId: "",
     document: null,
+    workspaceId: "",
     workspaceName: "",
     presence: [],
     savedAt: null,
@@ -1934,6 +1935,7 @@ function DocumentView({
           <AiPanel
             editor={editor}
             id={id}
+            workspaceId={sync.workspaceId}
             canEdit={canEdit}
             onClose={closeAi}
             onNotice={setNotice}
