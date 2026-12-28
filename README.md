@@ -71,6 +71,17 @@ node scripts/deploy-cloudflare.mjs
 
 部署脚本会自动识别/创建 D1 与 R2（无 R2 时自动回退 KV），生成本地 `.cloudflare-deploy.jsonc`，通过 `schema_migrations` 幂等应用未执行的远程 D1 迁移，并执行 `wrangler deploy`。
 
+### GitHub Actions 自动部署
+
+仓库已提供 `.github/workflows/deploy-cloudflare.yml`：每次推送到 `main` 分支（或手动触发 `workflow_dispatch`）时，会自动执行类型检查、离线单元测试、生产构建、远端 D1 幂等迁移与 Cloudflare Workers 部署（支持并发排队，不会中断正在执行的迁移）。
+
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Repository secrets** 中配置以下密钥后即可生效：
+
+- `CLOUDFLARE_API_TOKEN`（必填）：在 Cloudflare 控制台创建的 API Token，需授予账号级权限：`Workers Scripts: Edit`、`D1: Edit`、`Workers R2 Storage: Edit`、`Account Settings: Read`。
+- `CLOUDFLARE_ACCOUNT_ID`（可选）：多账号场景下用于指定目标 Cloudflare Account ID。
+
+如需自定义 Worker 名称、D1/R2 名称或存储模式，可在同页的 **Variables** 中设置 `YUNHE_WORKER_NAME`、`YUNHE_D1_NAME`、`YUNHE_R2_NAME`、`YUNHE_STORAGE`（默认 `docs` / `yunhe-docs-db` / `yunhe-docs-files` / `r2`）。
+
 ### 真实邮箱验证码与 Turnstile
 
 - 在 Resend 注册并创建 API Key，将密钥写入本地 `.dev.vars` 的 `RESEND_API_KEY`（该文件已被 `.gitignore` 忽略，不会提交）。测试阶段收件人可先填写注册 Resend 的同一邮箱，`EMAIL_FROM` 可使用 `云合文档 <onboarding@resend.dev>`。

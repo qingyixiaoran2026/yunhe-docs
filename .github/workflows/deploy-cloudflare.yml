@@ -1,0 +1,78 @@
+name: Deploy to Cloudflare Workers
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "DESKTOP.md"
+      - "MOBILE.md"
+      - "desktop/**"
+      - "electron-builder.yml"
+      - "mobile/**"
+      - "android/**"
+      - "ios/**"
+      - ".github/workflows/desktop-build.yml"
+      - ".github/workflows/mobile-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一时间只允许一个线上部署任务运行，且不中断正在进行的 D1 迁移与发布
+concurrency:
+  group: deploy-cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy Cloudflare Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check required Cloudflare secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::缺少 GitHub Secret: CLOUDFLARE_API_TOKEN。请到仓库 Settings -> Secrets and variables -> Actions 中新增 CLOUDFLARE_API_TOKEN（需包含 Account: Workers Scripts Edit、D1 Edit、Workers R2 Storage Edit、Account Settings Read 权限）。"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript check
+        run: node node_modules/typescript/bin/tsc --noEmit --incremental false
+
+      - name: Offline unit tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run remote D1 migrations and deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          YUNHE_WORKER_NAME: ${{ vars.YUNHE_WORKER_NAME || 'docs' }}
+          YUNHE_D1_NAME: ${{ vars.YUNHE_D1_NAME || 'yunhe-docs-db' }}
+          YUNHE_R2_NAME: ${{ vars.YUNHE_R2_NAME || 'yunhe-docs-files' }}
+          # 线上默认锁定 R2，防止 API Token 缺少 R2 权限时静默回退到空 KV
+          YUNHE_STORAGE: ${{ vars.YUNHE_STORAGE || 'r2' }}
+        run: |
+          if [ -n "$CF_ACCOUNT_ID" ]; then
+            export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
+          fi
+          node scripts/deploy-cloudflare.mjs
