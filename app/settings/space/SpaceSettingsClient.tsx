@@ -1,10 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
+  Camera,
   Check,
   Cloud,
+  Download,
   FileSearch,
   Folder,
   KeyRound,
@@ -13,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  UserMinus,
   Users,
   X,
 } from "lucide-react";
@@ -25,8 +28,18 @@ type Workspace = {
   description: string;
   colorStyle: string;
   personal: boolean;
+  iconUrl: string | null;
   memberCount: number;
   fileCount: number;
+};
+type Member = {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  role: string;
+  avatarStyle: string;
+  avatarUrl: string | null;
 };
 
 const COLORS = [
@@ -42,10 +55,12 @@ function SpaceAvatar({
   personal,
   color,
   large = false,
+  iconUrl,
 }: {
   personal: boolean;
   color: string;
   large?: boolean;
+  iconUrl?: string | null;
 }) {
   return (
     <span
@@ -55,7 +70,13 @@ function SpaceAvatar({
         (large ? " large" : "")
       }
     >
-      {personal ? "我" : <Folder size={large ? 29 : 18} strokeWidth={1.7} />}
+      {iconUrl ? (
+        <img src={iconUrl} alt="空间图标" />
+      ) : personal ? (
+        "我"
+      ) : (
+        <Folder size={large ? 29 : 18} strokeWidth={1.7} />
+      )}
     </span>
   );
 }
@@ -71,6 +92,12 @@ export default function SpaceSettingsClient() {
   const [notice, setNotice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [iconBusy, setIconBusy] = useState(false);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [memberBusy, setMemberBusy] = useState("");
+  const [membersError, setMembersError] = useState("");
+  const iconInput = useRef<HTMLInputElement>(null);
 
   const applyWorkspace = useCallback((next: Workspace) => {
     setWorkspace(next);
@@ -119,6 +146,164 @@ export default function SpaceSettingsClient() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [applyWorkspace]);
+
+  useEffect(() => {
+    if (!workspace || workspace.personal) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setMembersLoading(true);
+      setMembersError("");
+      fetch("/api/members?spaceId=" + encodeURIComponent(workspace.id), {
+        cache: "no-store",
+      })
+        .then(async (response) => {
+          const body = (await response.json().catch(() => ({}))) as {
+            members?: Member[];
+            error?: string;
+          };
+          if (!response.ok) throw new Error(body.error || "成员加载失败。");
+          if (active) setMembers(body.members || []);
+        })
+        .catch((cause) => {
+          if (active)
+            setMembersError(
+              cause instanceof Error ? cause.message : "成员加载失败。"
+            );
+        })
+        .finally(() => {
+          if (active) setMembersLoading(false);
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [workspace]);
+
+  async function uploadIcon(file: File) {
+    if (!workspace || iconBusy) return;
+    if (file.size > 1024 * 1024) {
+      setError("空间图标不能超过 1 MB。");
+      return;
+    }
+    setIconBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      if (!workspace.personal) form.append("spaceId", workspace.id);
+      const response = await fetch("/api/workspace/icon", {
+        method: "POST",
+        body: form,
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        workspace?: { iconUrl?: string | null };
+        error?: string;
+      };
+      if (!response.ok) throw new Error(body.error || "空间图标上传失败。");
+      setWorkspace((current) =>
+        current
+          ? { ...current, iconUrl: body.workspace?.iconUrl || null }
+          : current
+      );
+      setNotice("空间图标已更新。");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "空间图标上传失败。");
+    } finally {
+      setIconBusy(false);
+      if (iconInput.current) iconInput.current.value = "";
+    }
+  }
+
+  async function removeIcon() {
+    if (!workspace || iconBusy) return;
+    setIconBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        "/api/workspace/icon" +
+          (workspace.personal
+            ? ""
+            : "?spaceId=" + encodeURIComponent(workspace.id)),
+        { method: "DELETE" }
+      );
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) throw new Error(body.error || "移除空间图标失败。");
+      setWorkspace((current) =>
+        current ? { ...current, iconUrl: null } : current
+      );
+      setNotice("已恢复默认空间图标。");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "移除空间图标失败。");
+    } finally {
+      setIconBusy(false);
+    }
+  }
+
+  async function changeMemberRole(member: Member, role: string) {
+    if (!workspace || memberBusy) return;
+    setMemberBusy(member.id);
+    setMembersError("");
+    try {
+      const response = await fetch("/api/members/" + member.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, spaceId: workspace.id }),
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) throw new Error(body.error || "权限更新失败。");
+      setMembers((current) =>
+        current.map((item) =>
+          item.id === member.id ? { ...item, role } : item
+        )
+      );
+      setNotice(member.name + " 的权限已更新。");
+    } catch (cause) {
+      setMembersError(
+        cause instanceof Error ? cause.message : "权限更新失败。"
+      );
+    } finally {
+      setMemberBusy("");
+    }
+  }
+
+  async function removeMember(member: Member) {
+    if (!workspace || memberBusy) return;
+    if (!window.confirm("确定把 " + member.name + " 移出这个空间吗？")) return;
+    setMemberBusy(member.id);
+    setMembersError("");
+    try {
+      const response = await fetch(
+        "/api/members/" +
+          member.id +
+          "?spaceId=" +
+          encodeURIComponent(workspace.id),
+        { method: "DELETE" }
+      );
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) throw new Error(body.error || "移除成员失败。");
+      setMembers((current) => current.filter((item) => item.id !== member.id));
+      setWorkspace((current) =>
+        current
+          ? { ...current, memberCount: Math.max(0, current.memberCount - 1) }
+          : current
+      );
+      setNotice(member.name + " 已被移出空间。");
+    } catch (cause) {
+      setMembersError(
+        cause instanceof Error ? cause.message : "移除成员失败。"
+      );
+    } finally {
+      setMemberBusy("");
+    }
+  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -222,6 +407,7 @@ export default function SpaceSettingsClient() {
                   personal={workspace.personal}
                   color={color}
                   large
+                  iconUrl={workspace.iconUrl}
                 />
                 <div>
                   <span>
@@ -275,6 +461,50 @@ export default function SpaceSettingsClient() {
                 </div>
                 {!owner && <em>只读</em>}
               </div>
+              <div className="space-icon-setting">
+                <div>
+                  <strong>空间图标</strong>
+                  <small>
+                    支持 PNG、JPEG、WebP、GIF 或 AVIF，最大 1
+                    MB。上传后替代默认图标。
+                  </small>
+                </div>
+                <div>
+                  <input
+                    ref={iconInput}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                    hidden
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) void uploadIcon(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="space-icon-upload"
+                    disabled={!owner || iconBusy}
+                    onClick={() => iconInput.current?.click()}
+                  >
+                    {iconBusy ? (
+                      <LoaderCircle size={14} className="spin" />
+                    ) : (
+                      <Camera size={14} />
+                    )}
+                    {workspace.iconUrl ? "更换图标" : "上传图标"}
+                  </button>
+                  {workspace.iconUrl && (
+                    <button
+                      type="button"
+                      className="space-icon-remove"
+                      disabled={!owner || iconBusy}
+                      onClick={() => void removeIcon()}
+                    >
+                      使用默认图标
+                    </button>
+                  )}
+                </div>
+              </div>
               <label className="space-settings-field">
                 <span>空间名称</span>
                 <input
@@ -322,6 +552,7 @@ export default function SpaceSettingsClient() {
                       <SpaceAvatar
                         personal={workspace.personal}
                         color={item.id}
+                        iconUrl={item.id === color ? workspace.iconUrl : null}
                       />
                       {color === item.id && <Check size={13} />}
                     </button>
@@ -360,7 +591,8 @@ export default function SpaceSettingsClient() {
                   <div>
                     <h2>空间高级管理</h2>
                     <p>
-                      配置当前空间的 AI 模型与用量、企业单点登录（OIDC SSO）以及操作与安全审计日志。
+                      配置当前空间的 AI 模型与用量、企业单点登录（OIDC
+                      SSO）以及操作与安全审计日志。
                     </p>
                   </div>
                 </div>
@@ -382,6 +614,27 @@ export default function SpaceSettingsClient() {
                       <small>配置模型接口、加密密钥并查看调用统计</small>
                     </div>
                     <ArrowUpRight size={15} />
+                  </a>
+                  <a
+                    className="space-admin-item"
+                    href={
+                      "/api/workspace/export" +
+                      (workspace.personal
+                        ? ""
+                        : "?spaceId=" + encodeURIComponent(workspace.id))
+                    }
+                    download
+                  >
+                    <span className="space-admin-icon audit">
+                      <Download size={18} />
+                    </span>
+                    <div>
+                      <strong>导出整个空间</strong>
+                      <small>
+                        打包下载文档 HTML、表格 CSV、图片附件与导出清单
+                      </small>
+                    </div>
+                    <Download size={15} />
                   </a>
                   <a
                     className="space-admin-item"
@@ -420,6 +673,98 @@ export default function SpaceSettingsClient() {
                     <ArrowUpRight size={15} />
                   </a>
                 </div>
+              </section>
+            )}
+
+            {!workspace.personal && (
+              <section className="space-settings-card space-members-card">
+                <div className="space-settings-card-head">
+                  <div>
+                    <h2>成员与权限</h2>
+                    <p>
+                      队长可以调整成员角色或移出成员；成员可编辑内容，只读成员只能查看和下载。
+                    </p>
+                  </div>
+                  <em>{members.length || workspace.memberCount} 人</em>
+                </div>
+                {membersError && (
+                  <p className="space-settings-alert error">{membersError}</p>
+                )}
+                {membersLoading ? (
+                  <div className="space-members-loading">
+                    <LoaderCircle size={17} className="spin" />
+                    正在读取成员…
+                  </div>
+                ) : (
+                  <div className="space-members-list">
+                    {members.map((member) => (
+                      <div className="space-member-row" key={member.id}>
+                        <span
+                          className={
+                            "space-member-avatar avatar-style-" +
+                            (member.avatarStyle || "blue")
+                          }
+                        >
+                          {member.avatarUrl ? (
+                            <img
+                              src={member.avatarUrl}
+                              alt={member.name + " 的头像"}
+                            />
+                          ) : (
+                            (member.name || "云").slice(0, 1).toUpperCase()
+                          )}
+                        </span>
+                        <div>
+                          <strong>{member.name}</strong>
+                          <small>
+                            @{member.username} · {member.email}
+                          </small>
+                        </div>
+                        {owner && member.role !== "owner" ? (
+                          <>
+                            <select
+                              aria-label={member.name + " 的权限"}
+                              value={member.role}
+                              disabled={memberBusy === member.id}
+                              onChange={(event) =>
+                                void changeMemberRole(
+                                  member,
+                                  event.target.value
+                                )
+                              }
+                            >
+                              <option value="editor">可编辑</option>
+                              <option value="viewer">只读</option>
+                            </select>
+                            <button
+                              type="button"
+                              className="space-member-remove"
+                              aria-label={"移除 " + member.name}
+                              disabled={memberBusy === member.id}
+                              onClick={() => void removeMember(member)}
+                            >
+                              {memberBusy === member.id ? (
+                                <LoaderCircle size={14} className="spin" />
+                              ) : (
+                                <UserMinus size={15} />
+                              )}
+                            </button>
+                          </>
+                        ) : (
+                          <span
+                            className={"space-member-role role-" + member.role}
+                          >
+                            {member.role === "owner"
+                              ? "队长"
+                              : member.role === "editor"
+                              ? "可编辑"
+                              : "只读"}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
 

@@ -24,6 +24,7 @@ import {
   Clock3,
   Cloud,
   CloudUpload,
+  Contact,
   FileArchive,
   FileImage,
   FileText,
@@ -36,9 +37,11 @@ import {
   List,
   LoaderCircle,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
   MoreHorizontal,
+  Palette,
   Plus,
   RefreshCw,
   Search,
@@ -54,6 +57,7 @@ import {
   Video,
   X,
 } from "lucide-react";
+
 type FileItem = {
   id: string;
   name: string;
@@ -95,8 +99,16 @@ type State = {
     personal: boolean;
     description?: string;
     colorStyle?: string;
+    iconUrl?: string | null;
   };
-  workspaces: { id: string; name: string; role: string }[];
+  workspaces: {
+    id: string;
+    name: string;
+    description: string;
+    colorStyle: string;
+    iconUrl: string | null;
+    role: string;
+  }[];
   files: FileItem[];
   members: Member[];
   activities: {
@@ -1414,50 +1426,92 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
           aria-label="云合首页"
         >
           <span className="brand-mark">
-            <Cloud size={25} strokeWidth={2.3} />
-            <span />
+            <img src="/favicon.svg" alt="" />
           </span>
           <span>
             云合文档<span className="brand-en">YUNHE DOCS</span>
           </span>
         </button>
-        <a
-          className="workspace-button"
-          href="/spaces"
-          aria-label="查看并进入团队空间"
-        >
-          <span
+        <div className="space-tree" aria-label="空间导航">
+          <a
             className={
-              "workspace-icon" +
-              (data && !data.workspace.personal
-                ? " workspace-style-" + (data.workspace.colorStyle || "blue")
-                : "")
+              "space-root-item" + (data?.workspace.personal ? " active" : "")
             }
+            href="/"
           >
-            {data?.workspace.personal ? (
-              "我"
-            ) : (
-              <Folder size={18} strokeWidth={1.8} />
+            <span className="space-root-avatar">
+              {data?.user.avatarUrl ? (
+                <img src={data.user.avatarUrl} alt="我的空间" />
+              ) : (
+                "我"
+              )}
+            </span>
+            <span>
+              <strong>我的空间</strong>
+              <small>个人文件与文件夹</small>
+            </span>
+          </a>
+          <div className="space-tree-head">
+            <span className="nav-caption">团队空间</span>
+            <a href="/spaces" title="管理团队空间" aria-label="管理团队空间">
+              <Plus size={15} />
+            </a>
+          </div>
+          <div className="space-tree-list">
+            {data?.workspaces.map((space) => {
+              const active = data.workspace.id === space.id;
+              return (
+                <div
+                  className={"space-tree-row" + (active ? " active" : "")}
+                  key={space.id}
+                >
+                  <a
+                    className="space-tree-main"
+                    href={"/spaces/" + encodeURIComponent(space.id)}
+                  >
+                    <span
+                      className={
+                        "space-tree-avatar workspace-style-" +
+                        (space.colorStyle || "blue")
+                      }
+                    >
+                      {space.iconUrl ? (
+                        <img src={space.iconUrl} alt={space.name} />
+                      ) : (
+                        <Folder size={16} strokeWidth={1.8} />
+                      )}
+                    </span>
+                    <span>
+                      <strong>{space.name}</strong>
+                      <small>
+                        {space.role === "owner"
+                          ? "我管理"
+                          : space.role === "editor"
+                          ? "成员 · 可编辑"
+                          : "成员 · 只读"}
+                      </small>
+                    </span>
+                  </a>
+                  <a
+                    className="space-tree-gear"
+                    href={
+                      "/settings/space?spaceId=" + encodeURIComponent(space.id)
+                    }
+                    aria-label={space.name + " 空间设置"}
+                    title="空间设置"
+                  >
+                    <Settings size={14} />
+                  </a>
+                </div>
+              );
+            })}
+            {data && data.workspaces.length === 0 && (
+              <a className="space-tree-empty" href="/spaces">
+                创建或加入团队空间
+              </a>
             )}
-          </span>
-          <span>
-            <strong>
-              {data
-                ? data.workspace.personal
-                  ? "我的空间"
-                  : data.workspace.name
-                : "我的空间"}
-            </strong>
-            <small>
-              {data
-                ? data.workspace.personal
-                  ? "共享文件夹入口"
-                  : "当前协作空间"
-                : "个人文件与团队空间"}
-            </small>
-          </span>
-          <ChevronRight size={15} />
-        </a>
+          </div>
+        </div>
         <span className="nav-caption">文件与协作</span>
         <nav>
           {navs.map((n) => (
@@ -1480,12 +1534,17 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
               setMobile(false);
               window.dispatchEvent(
                 new CustomEvent("yunhe:messenger", {
-                  detail: { open: true, view: "list", contactsPage: true },
+                  detail: {
+                    open: true,
+                    view: "list",
+                    contactsPage: true,
+                    source: "nav",
+                  },
                 })
               );
             }}
           >
-            <MessageSquare size={19} strokeWidth={1.7} />
+            <Contact size={19} strokeWidth={1.7} />
             <span>联系人</span>
             {data && data.friendUnread + data.friendRequests > 0 && (
               <span className="nav-count friends-count">
@@ -1497,25 +1556,6 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
           </button>
         </nav>
         <div className="sidebar-line" />
-        {data && !data.workspace.personal && (
-          <>
-            <div className="team-heading">
-              <span className="nav-caption">团队协作</span>
-              <button
-                className="icon-button small"
-                aria-label="邀请成员"
-                onClick={team}
-              >
-                <Plus size={16} />
-              </button>
-            </div>
-            <button className="nav-item" onClick={team}>
-              <Users size={19} strokeWidth={1.7} />
-              <span>团队成员</span>
-              <span className="plain-count">{data.members.length}</span>
-            </button>
-          </>
-        )}
         <div className="sidebar-bottom">
           <div className="storage-head">
             <span>
@@ -1575,7 +1615,30 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
             {data && !data.workspace.personal && (
               <>
                 <ChevronRight size={14} />
-                <span className="topbar-team-name">{data.workspace.name}</span>
+                <a
+                  className="topbar-space-context"
+                  href={"/spaces/" + encodeURIComponent(data.workspace.id)}
+                  title={data.workspace.name}
+                >
+                  <span
+                    className={
+                      "topbar-space-avatar workspace-style-" +
+                      (data.workspace.colorStyle || "blue")
+                    }
+                  >
+                    {data.workspace.iconUrl ? (
+                      <img
+                        src={data.workspace.iconUrl}
+                        alt={data.workspace.name}
+                      />
+                    ) : (
+                      <Folder size={14} strokeWidth={1.8} />
+                    )}
+                  </span>
+                  <span className="topbar-team-name">
+                    {data.workspace.name}
+                  </span>
+                </a>
               </>
             )}
             <ChevronRight size={14} />
@@ -1777,31 +1840,6 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
             </div>
             {data && <NotificationBell />}
             <span className="topbar-divider" />
-            {data && (
-              <a
-                className={
-                  "space-entry-button workspace-style-" +
-                  (data.workspace.colorStyle || "blue")
-                }
-                href={
-                  data.workspace.personal
-                    ? "/settings/space"
-                    : "/settings/space?spaceId=" +
-                      encodeURIComponent(data.workspace.id)
-                }
-                aria-label="打开当前空间设置"
-                title="空间设置"
-              >
-                <span>
-                  {data.workspace.personal ? (
-                    "我"
-                  ) : (
-                    <Folder size={17} strokeWidth={1.8} />
-                  )}
-                </span>
-                <Settings size={11} />
-              </a>
-            )}
             {data ? (
               <div className="account-actions">
                 <div className="account-menu-wrap">
@@ -1847,6 +1885,14 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                         <Settings size={16} />
                         <span>公共资料</span>
                       </a>
+                      <a role="menuitem" href="/settings/app">
+                        <Palette size={16} />
+                        <span>软件设置</span>
+                      </a>
+                      <a role="menuitem" href="/account#account">
+                        <Mail size={16} />
+                        <span>邮箱与账号</span>
+                      </a>
                       <a role="menuitem" href="/account#security">
                         <ShieldCheck size={16} />
                         <span>密码、两步验证与安全</span>
@@ -1866,6 +1912,7 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                                 open: true,
                                 view: "list",
                                 contactsPage: true,
+                                source: "nav",
                               },
                             })
                           );
@@ -1873,7 +1920,7 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                       >
                         <MessageSquare size={16} />
                         <span>
-                          联系人与私信
+                          消息与通知
                           {data.friendUnread + data.friendRequests > 0
                             ? " · " + (data.friendUnread + data.friendRequests)
                             : ""}
@@ -1901,13 +1948,24 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                           type="button"
                           onClick={() => {
                             setAccountMenuOpen(false);
-                            team();
+                            window.location.assign(
+                              "/settings/space?spaceId=" +
+                                encodeURIComponent(data.workspace.id)
+                            );
                           }}
                         >
                           <Users size={16} />
-                          <span>团队成员</span>
+                          <span>成员与权限</span>
                         </button>
                       )}
+                      <a
+                        role="menuitem"
+                        href="/about"
+                        onClick={() => setAccountMenuOpen(false)}
+                      >
+                        <CircleHelp size={16} />
+                        <span>关于云合文档</span>
+                      </a>
                       <div className="account-menu-divider" />
                       <button
                         role="menuitem"
@@ -2141,7 +2199,9 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
               {parent && (
                 <div className="folder-breadcrumb">
                   <button
-                    className={dropTarget === "__root__" ? "is-drop-target" : ""}
+                    className={
+                      dropTarget === "__root__" ? "is-drop-target" : ""
+                    }
                     onClick={() => setParent(null)}
                     onDragOver={(e) => folderDragOver(e, null, "__root__")}
                     onDragLeave={(e) => folderDragLeave(e, "__root__")}
@@ -2389,7 +2449,9 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                             onDragEnd={endItemDrag}
                             className={
                               (selected.includes(f.id) ? "row-selected" : "") +
-                              (dragIds.includes(f.id) ? " is-dragging-item" : "")
+                              (dragIds.includes(f.id)
+                                ? " is-dragging-item"
+                                : "")
                             }
                           >
                             <td className="checkbox-cell">

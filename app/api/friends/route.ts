@@ -48,33 +48,47 @@ export async function GET(request: Request) {
       .trim()
       .slice(0, 80);
     const me = ctx.user.id;
-    const [friendshipsResult, usersResult, messagesResult] = await Promise.all([
-      ctx.db
-        .prepare(
-          "SELECT id, requester_id AS requesterId, addressee_id AS addresseeId, status, created_at AS createdAt, accepted_at AS acceptedAt FROM friendships WHERE requester_id = ? OR addressee_id = ? ORDER BY created_at DESC LIMIT 1000"
-        )
-        .bind(me, me)
-        .all<FriendshipRow>(),
-      ctx.db
-        .prepare(
-          "SELECT id, name, email, username, avatar_style AS avatarStyle, avatar_key AS avatarKey FROM users WHERE id != ? LIMIT 1000"
-        )
-        .bind(me)
-        .all<FriendUserRow>(),
-      ctx.db
-        .prepare(
-          "SELECT sender_id AS senderId, receiver_id AS receiverId, body, created_at AS createdAt, read_at AS readAt FROM direct_messages WHERE sender_id = ? OR receiver_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 5000"
-        )
-        .bind(me, me)
-        .all<{
-          senderId: string;
-          receiverId: string;
-          body: string;
-          createdAt: string;
-          readAt: string | null;
-        }>(),
-    ]);
+    const [friendshipsResult, usersResult, messagesResult, preferencesResult] =
+      await Promise.all([
+        ctx.db
+          .prepare(
+            "SELECT id, requester_id AS requesterId, addressee_id AS addresseeId, status, created_at AS createdAt, accepted_at AS acceptedAt FROM friendships WHERE requester_id = ? OR addressee_id = ? ORDER BY created_at DESC LIMIT 1000"
+          )
+          .bind(me, me)
+          .all<FriendshipRow>(),
+        ctx.db
+          .prepare(
+            "SELECT id, name, email, username, avatar_style AS avatarStyle, avatar_key AS avatarKey FROM users WHERE id != ? LIMIT 1000"
+          )
+          .bind(me)
+          .all<FriendUserRow>(),
+        ctx.db
+          .prepare(
+            "SELECT dm.sender_id AS senderId, dm.receiver_id AS receiverId, COALESCE(NULLIF(dm.body, ''), (SELECT CASE a.kind WHEN 'image' THEN '[图片]' WHEN 'video' THEN '[视频]' ELSE '[文件] ' || a.name END FROM message_attachments a WHERE a.message_id = dm.id ORDER BY a.created_at LIMIT 1), '') AS body, dm.created_at AS createdAt, dm.read_at AS readAt FROM direct_messages dm WHERE dm.sender_id = ? OR dm.receiver_id = ? ORDER BY dm.created_at DESC, dm.rowid DESC LIMIT 5000"
+          )
+          .bind(me, me)
+          .all<{
+            senderId: string;
+            receiverId: string;
+            body: string;
+            createdAt: string;
+            readAt: string | null;
+          }>(),
+        ctx.db
+          .prepare(
+            "SELECT peer_id AS peerId, muted, cleared_before AS clearedBefore FROM message_preferences WHERE user_id = ?"
+          )
+          .bind(me)
+          .all<{
+            peerId: string;
+            muted: number;
+            clearedBefore: string | null;
+          }>(),
+      ]);
     const users = new Map(usersResult.results.map((user) => [user.id, user]));
+    const preferences = new Map(
+      preferencesResult.results.map((item) => [item.peerId, item])
+    );
     const friendships = friendshipsResult.results;
     const accepted = new Map<string, FriendshipRow>();
     const incoming = new Map<string, FriendshipRow>();
@@ -99,6 +113,8 @@ export async function GET(request: Request) {
     for (const message of messagesResult.results) {
       const otherId =
         message.senderId === me ? message.receiverId : message.senderId;
+      const clearedBefore = preferences.get(otherId)?.clearedBefore;
+      if (clearedBefore && message.createdAt <= clearedBefore) continue;
       const current = conversation.get(otherId) || {
         lastMessage: "",
         lastMessageAt: "",
@@ -113,6 +129,7 @@ export async function GET(request: Request) {
     }
     const assistantRow = users.get(ASSISTANT_USER_ID);
     const assistantStats = conversation.get(ASSISTANT_USER_ID);
+    const assistantMuted = Boolean(preferences.get(ASSISTANT_USER_ID)?.muted);
     const assistant = assistantRow
       ? {
           ...publicUser(assistantRow, false),
@@ -120,10 +137,12 @@ export async function GET(request: Request) {
           lastMessage: assistantStats?.lastMessage || "",
           lastMessageAt: assistantStats?.lastMessageAt || "",
           unread: assistantStats?.unread || 0,
+          muted: assistantMuted,
         }
       : null;
     const noticeRow = users.get(NOTICE_USER_ID);
     const noticeStats = conversation.get(NOTICE_USER_ID);
+    const noticeMuted = Boolean(preferences.get(NOTICE_USER_ID)?.muted);
     const notice = noticeRow
       ? {
           ...publicUser(noticeRow, false),
@@ -131,6 +150,7 @@ export async function GET(request: Request) {
           lastMessage: noticeStats?.lastMessage || "",
           lastMessageAt: noticeStats?.lastMessageAt || "",
           unread: noticeStats?.unread || 0,
+          muted: noticeMuted,
         }
       : null;
 
@@ -139,12 +159,14 @@ export async function GET(request: Request) {
         const user = users.get(userId);
         if (!user) return null;
         const stats = conversation.get(userId);
+        const muted = Boolean(preferences.get(userId)?.muted);
         return {
           ...publicUser(user),
           since: friendship.acceptedAt || friendship.createdAt,
           lastMessage: stats?.lastMessage || "",
           lastMessageAt: stats?.lastMessageAt || "",
           unread: stats?.unread || 0,
+          muted,
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item))
@@ -220,9 +242,12 @@ export async function GET(request: Request) {
       outgoing: outgoingRequests,
       search,
       unread:
-        friends.reduce((sum, friend) => sum + friend.unread, 0) +
-        (assistant?.unread || 0) +
-        (notice?.unread || 0),
+        friends.reduce(
+          (sum, friend) => sum + (friend.muted ? 0 : friend.unread),
+          0
+        ) +
+        (assistant && !assistant.muted ? assistant.unread : 0) +
+        (notice && !notice.muted ? notice.unread : 0),
       pending: incomingRequests.length,
     });
   });

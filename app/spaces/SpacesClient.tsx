@@ -29,6 +29,7 @@ type Space = {
   name: string;
   description: string;
   colorStyle: string;
+  iconUrl: string | null;
   role: string;
   createdAt: string;
   joinedAt: string;
@@ -211,7 +212,11 @@ export default function SpacesClient() {
               "space-icon workspace-style-" + (space.colorStyle || "blue")
             }
           >
-            <FolderKanban size={22} />
+            {space.iconUrl ? (
+              <img src={space.iconUrl} alt={space.name} />
+            ) : (
+              <FolderKanban size={22} />
+            )}
           </span>
           <div className="space-card-title">
             <h2>{space.name}</h2>

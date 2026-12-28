@@ -28,6 +28,20 @@ export function avatarUrlFor(
   return "/api/avatars/" + user.id + "?v=" + encodeURIComponent(version);
 }
 
+export function workspaceIconUrlFor(
+  workspaceId: string,
+  iconKey: string | null | undefined
+): string | null {
+  if (!iconKey) return null;
+  const version = iconKey.split("/").pop() || iconKey;
+  return (
+    "/api/workspaces/" +
+    encodeURIComponent(workspaceId) +
+    "/icon?v=" +
+    encodeURIComponent(version)
+  );
+}
+
 export function parseCookies(header?: string | null): Record<string, string> {
   const cookies: Record<string, string> = {};
   if (!header) return cookies;

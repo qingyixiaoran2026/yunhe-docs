@@ -191,7 +191,7 @@ body .docs-home .nav-item svg { color: var(--lark-text-3) !important; }
 body .docs-home .nav-item:hover { background: var(--lark-fill) !important; color: var(--lark-text) !important; }
 body .docs-home .nav-item.active { background: var(--lark-primary-bg) !important; color: var(--lark-primary) !important; font-weight: 500 !important; }
 body .docs-home .nav-item.active svg { color: var(--lark-primary) !important; }
-body .docs-home .nav-count { background: var(--lark-primary) !important; color: #fff !important; border-radius: 99px !important; font-weight: 500 !important; }
+body .docs-home .nav-count { background: #f04438 !important; color: #fff !important; border-radius: 99px !important; font-weight: 500 !important; }
 body .docs-home .sidebar-bottom { color: var(--lark-text-3) !important; }
 body .docs-home .storage-head { color: var(--lark-text-2) !important; }
 body .docs-home .storage-track { background: var(--lark-fill) !important; }

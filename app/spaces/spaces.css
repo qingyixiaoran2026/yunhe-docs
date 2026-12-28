@@ -330,6 +330,13 @@ body.messenger-sidepanel .spaces-main {
   color: #3767b2;
   flex: none;
 }
+.space-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
 .space-icon.workspace-style-blue {
   background: #eaf1ff;
   color: #2f63bd;

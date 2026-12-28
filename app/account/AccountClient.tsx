@@ -12,7 +12,6 @@ import {
   AtSign,
   Camera,
   Check,
-  Cloud,
   Eye,
   EyeOff,
   Info,
@@ -43,7 +42,7 @@ type User = {
   allowFriendRequests: boolean;
 };
 type PasswordField = "current" | "next" | "confirm";
-type AccountTab = "profile" | "privacy" | "security" | "sessions";
+type AccountTab = "profile" | "account" | "privacy" | "security" | "sessions";
 
 const AVATAR_STYLES = [
   { id: "blue", label: "云蓝" },
@@ -64,7 +63,10 @@ function messageOf(caught: unknown) {
 function tabFromLocation(): AccountTab {
   if (typeof window === "undefined") return "profile";
   const hash = window.location.hash.replace("#", "");
-  return hash === "privacy" || hash === "security" || hash === "sessions"
+  return hash === "account" ||
+    hash === "privacy" ||
+    hash === "security" ||
+    hash === "sessions"
     ? hash
     : "profile";
 }
@@ -86,6 +88,11 @@ export default function AccountClient() {
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [profileSuccess, setProfileSuccess] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [emailPassword, setEmailPassword] = useState("");
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailError, setEmailError] = useState("");
+  const [emailSuccess, setEmailSuccess] = useState("");
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState("");
   const [avatarSuccess, setAvatarSuccess] = useState("");
@@ -254,6 +261,52 @@ export default function AccountClient() {
       setProfileError(messageOf(caught));
     } finally {
       setProfileBusy(false);
+    }
+  }
+
+  async function saveEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (emailBusy || !user) return;
+    setEmailError("");
+    setEmailSuccess("");
+    const nextEmail = newEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(nextEmail)) {
+      setEmailError("请输入有效的新邮箱地址。");
+      return;
+    }
+    if (nextEmail === user.email.toLowerCase()) {
+      setEmailError("新邮箱与当前邮箱相同。");
+      return;
+    }
+    if (!emailPassword) {
+      setEmailError("请输入当前密码确认身份。");
+      return;
+    }
+    setEmailBusy(true);
+    try {
+      const response = await fetch("/api/auth/email", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: nextEmail,
+          currentPassword: emailPassword,
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        user?: User;
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok || !payload.user)
+        throw new Error(payload.error || "邮箱修改失败。");
+      applyUser(payload.user);
+      setNewEmail("");
+      setEmailPassword("");
+      setEmailSuccess(payload.message || "登录邮箱已更新。");
+    } catch (caught) {
+      setEmailError(messageOf(caught));
+    } finally {
+      setEmailBusy(false);
     }
   }
 
@@ -541,7 +594,7 @@ export default function AccountClient() {
       <header className="account-topbar">
         <a className="account-brand" href="/">
           <span className="account-brand-mark">
-            <Cloud size={22} />
+            <img src="/favicon.svg" alt="" />
           </span>
           <span>
             云合文档<small>YUNHE DOCS</small>
@@ -606,6 +659,13 @@ export default function AccountClient() {
                 >
                   <UserRound size={17} />
                   <span>公共资料</span>
+                </button>
+                <button
+                  className={tab === "account" ? "active" : ""}
+                  onClick={() => selectTab("account")}
+                >
+                  <Mail size={17} />
+                  <span>邮箱与账号</span>
                 </button>
                 <button
                   className={tab === "privacy" ? "active" : ""}
@@ -803,6 +863,13 @@ export default function AccountClient() {
                         >
                           {user.emailVerifiedAt ? "已验证" : "尚未验证"}
                         </span>
+                        <button
+                          type="button"
+                          className="account-email-edit"
+                          onClick={() => selectTab("account")}
+                        >
+                          修改邮箱
+                        </button>
                       </div>
                       <small>
                         {user.emailVerifiedAt
@@ -830,6 +897,80 @@ export default function AccountClient() {
                       </button>
                     </div>
                   </form>
+                </>
+              )}
+
+              {tab === "account" && (
+                <>
+                  <header className="account-section-head">
+                    <h1>邮箱与账号</h1>
+                    <p>
+                      管理登录邮箱和账号识别信息。唯一账号名仍可在公共资料中修改。
+                    </p>
+                  </header>
+                  <section className="account-panel">
+                    <div className="account-panel-head">
+                      <Mail size={20} />
+                      <div>
+                        <h2>登录邮箱</h2>
+                        <p>
+                          修改后使用新邮箱或原账号名登录；原邮箱将不再用于登录这个账号。
+                        </p>
+                      </div>
+                    </div>
+                    <div className="account-email-current">
+                      <span>当前邮箱</span>
+                      <strong>{user.email}</strong>
+                      <em>{user.emailVerifiedAt ? "已验证" : "尚未验证"}</em>
+                    </div>
+                    <form className="account-form" onSubmit={saveEmail}>
+                      <label className="account-field">
+                        <span>新邮箱</span>
+                        <input
+                          type="email"
+                          value={newEmail}
+                          onChange={(event) => setNewEmail(event.target.value)}
+                          placeholder="name@example.com"
+                          maxLength={254}
+                          autoComplete="email"
+                          disabled={emailBusy}
+                        />
+                      </label>
+                      <label className="account-field">
+                        <span>当前密码</span>
+                        <input
+                          type="password"
+                          value={emailPassword}
+                          onChange={(event) =>
+                            setEmailPassword(event.target.value)
+                          }
+                          placeholder="用于确认是本人操作"
+                          maxLength={128}
+                          autoComplete="current-password"
+                          disabled={emailBusy}
+                        />
+                      </label>
+                      {emailError && (
+                        <p className="account-alert error">{emailError}</p>
+                      )}
+                      {emailSuccess && (
+                        <p className="account-alert success">{emailSuccess}</p>
+                      )}
+                      <div className="account-form-actions">
+                        <button
+                          className="account-primary"
+                          disabled={emailBusy}
+                        >
+                          {emailBusy ? (
+                            <LoaderCircle className="spin" size={16} />
+                          ) : (
+                            <Mail size={16} />
+                          )}
+                          更新登录邮箱
+                        </button>
+                      </div>
+                    </form>
+                  </section>
                 </>
               )}
 

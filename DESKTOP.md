@@ -87,7 +87,7 @@ npm run desktop:build  # 构建当前平台安装包
 
 - `postinstall` 会通过 `patch-package` 自动应用 `patches/miniflare+4.20260515.0.patch`，关闭本地未使用的 Workerd Cache API 服务，绕开 Windows 上缓存服务启动崩溃；桌面版迁移脚本也显式传入 `cache: false`。
 - 渲染进程启用 `contextIsolation`、`sandbox`，禁用 `nodeIntegration`；只允许访问本次启动的本地回环地址，其他 HTTP(S) 链接用系统浏览器打开。
-- 桌面版默认使用本机数据，不依赖云端。预加载脚本通过 `contextBridge` 只暴露白名单内的 `yunheDesktop.exportPdf()`，主进程校验调用方是本机云合文档窗口后，用 Electron 的 `printToPDF` 生成文档/表格 PDF 并返回给页面下载；原有 Cloudflare Browser Rendering 仍只用于网页版，不是桌面版离线导出的依赖。
+- 桌面版默认使用本机数据，不依赖云端；可在「软件设置 → 桌面工作区与更新」中主动切换为云端工作区并填写官方或自建 Cloudflare Worker 的 HTTPS 地址。配置保存在数据目录的 `desktop-settings.json`，切换后应用自动重启；云端页面加载失败时会提供一键切回本地工作区。桌面端还提供 GitHub Release 版本检查、数据/日志目录快捷入口，仍可通过环境变量 `YUNHE_DESKTOP_LOCAL`、`YUNHE_CLOUD_URL` 覆盖连接方式。预加载脚本通过 `contextBridge` 只暴露白名单能力，主进程校验调用方是本机云合文档窗口后，用 Electron 的 `printToPDF` 生成文档/表格 PDF 并返回给页面下载。
 
 ## Windows / macOS / Linux 打包
 

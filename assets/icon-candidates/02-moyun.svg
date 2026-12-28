@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="墨云">
+<defs>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+    <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#0b1b3a" flood-opacity=".28"/>
+  </filter>
+  <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".48"/>
+    <stop offset=".38" stop-color="#fff" stop-opacity=".08"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".22"/>
+  </linearGradient>
+
+      <linearGradient id="bg" x1="130" y1="80" x2="900" y2="950" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#0f172a"/><stop offset=".52" stop-color="#172554"/><stop offset="1" stop-color="#0e7490"/>
+      </linearGradient>
+      <linearGradient id="aurora" x1="220" y1="310" x2="840" y2="700" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#60a5fa"/><stop offset=".48" stop-color="#67e8f9"/><stop offset="1" stop-color="#5eead4"/>
+      </linearGradient>
+      <radialGradient id="edge" cx="0" cy="0" r="1" gradientTransform="translate(290 160) rotate(46) scale(760)">
+        <stop stop-color="#93c5fd" stop-opacity=".34"/><stop offset="1" stop-color="#93c5fd" stop-opacity="0"/>
+      </radialGradient>
+      </defs>
+
+      <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>
+      <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#edge)"/>
+      <rect x="55" y="55" width="914" height="914" rx="212" fill="none" stroke="url(#sheen)" stroke-width="12"/>
+      <g filter="url(#shadow)">
+        <path d="M306 706h446c82 0 148-62 148-140 0-77-62-140-140-140-24 0-47 6-68 17-39-103-139-174-251-174-125 0-229 89-249 207-65 13-113 69-113 136 0 52 28 94 72 117 42 23 92 17 155-23Z" fill="none" stroke="url(#aurora)" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <path d="M372 620c31-84 105-139 191-139 86 0 158 54 190 136" fill="none" stroke="#fff" stroke-opacity=".86" stroke-width="34" stroke-linecap="round"/>
+      <circle cx="668" cy="430" r="23" fill="#a5f3fc"/>
+</svg>

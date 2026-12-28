@@ -1,8 +1,15 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import PwaRegister from "./PwaRegister";
 import MessengerDock from "./MessengerDock";
+import DesktopShell from "./DesktopShell";
+import AppScrollbar from "./AppScrollbar";
 import "./globals.css";
 import "./lark-theme.css";
+import "./desktop-shell.css";
+import "./appearance.css";
+import "./app-scrollbar.css";
+import "./brand-logo.css";
 
 export const metadata: Metadata = {
   title: "云合文档 · 团队协作空间",
@@ -45,8 +52,17 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN">
+      <head>
+        <Script
+          id="yunhe-appearance-init"
+          src="/appearance-init.js"
+          strategy="beforeInteractive"
+        />
+      </head>
       <body className="antialiased">
         <PwaRegister />
+        <DesktopShell />
+        <AppScrollbar />
         <div id="app-content">{children}</div>
         <MessengerDock />
       </body>

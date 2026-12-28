@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="流云">
+<defs>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+    <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#0b1b3a" flood-opacity=".28"/>
+  </filter>
+  <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".48"/>
+    <stop offset=".38" stop-color="#fff" stop-opacity=".08"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".22"/>
+  </linearGradient>
+
+      <linearGradient id="bg" x1="150" y1="100" x2="880" y2="930" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#0ea5e9"/><stop offset=".5" stop-color="#2563eb"/><stop offset="1" stop-color="#4338ca"/>
+      </linearGradient>
+      <linearGradient id="cloud" x1="230" y1="300" x2="840" y2="730" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#fff"/><stop offset=".55" stop-color="#eff9ff"/><stop offset="1" stop-color="#bae6fd"/>
+      </linearGradient>
+      <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(280 180) rotate(48) scale(760)">
+        <stop stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+      </radialGradient>
+      </defs>
+
+      <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>
+      <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#glow)"/>
+      <rect x="55" y="55" width="914" height="914" rx="212" fill="none" stroke="url(#sheen)" stroke-width="12"/>
+      <g filter="url(#shadow)">
+        <rect x="240" y="500" width="560" height="190" rx="95" fill="url(#cloud)"/>
+        <circle cx="365" cy="520" r="132" fill="url(#cloud)"/>
+        <circle cx="512" cy="438" r="170" fill="url(#cloud)"/>
+        <circle cx="672" cy="522" r="138" fill="url(#cloud)"/>
+      </g>
+      <path d="M328 606c20-78 90-135 174-135 77 0 144 47 170 114" fill="none" stroke="#60a5fa" stroke-opacity=".72" stroke-width="34" stroke-linecap="round"/>
+      <path d="M357 648c47 30 101 45 157 45 95 0 178-45 233-116" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="26" stroke-linecap="round"/>
+      <circle cx="404" cy="417" r="30" fill="#fff" fill-opacity=".54"/>
+      <circle cx="648" cy="326" r="20" fill="#fff" fill-opacity=".34"/>
+</svg>

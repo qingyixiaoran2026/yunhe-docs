@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="叠云">
+<defs>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+    <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#0b1b3a" flood-opacity=".28"/>
+  </filter>
+  <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".48"/>
+    <stop offset=".38" stop-color="#fff" stop-opacity=".08"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".22"/>
+  </linearGradient>
+
+      <linearGradient id="bg" x1="120" y1="90" x2="900" y2="930" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#1e40af"/><stop offset=".55" stop-color="#2563eb"/><stop offset="1" stop-color="#0e7490"/>
+      </linearGradient>
+      <linearGradient id="backCloud" x1="220" y1="330" x2="700" y2="650" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#93c5fd" stop-opacity=".48"/>
+      </linearGradient>
+      <linearGradient id="frontCloud" x1="390" y1="390" x2="900" y2="780" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#fff"/><stop offset=".62" stop-color="#e0f2fe"/><stop offset="1" stop-color="#7dd3fc"/>
+      </linearGradient>
+      <radialGradient id="bloom" cx="0" cy="0" r="1" gradientTransform="translate(520 520) rotate(45) scale(300)">
+        <stop stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+      </radialGradient>
+      </defs>
+
+      <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>
+      <rect x="55" y="55" width="914" height="914" rx="212" fill="none" stroke="url(#sheen)" stroke-width="12"/>
+      <circle cx="520" cy="520" r="300" fill="url(#bloom)"/>
+      <g filter="url(#shadow)" opacity=".86">
+        <rect x="190" y="390" width="430" height="200" rx="100" fill="url(#backCloud)"/>
+        <circle cx="315" cy="410" r="126" fill="url(#backCloud)"/>
+        <circle cx="452" cy="350" r="148" fill="url(#backCloud)"/>
+        <circle cx="535" cy="430" r="106" fill="url(#backCloud)"/>
+      </g>
+      <g filter="url(#shadow)">
+        <rect x="392" y="500" width="440" height="210" rx="105" fill="url(#frontCloud)"/>
+        <circle cx="520" cy="520" r="138" fill="url(#frontCloud)"/>
+        <circle cx="670" cy="444" r="160" fill="url(#frontCloud)"/>
+        <circle cx="748" cy="544" r="110" fill="url(#frontCloud)"/>
+      </g>
+      <path d="M487 633c39-37 89-57 150-57 66 0 125 24 169 67" fill="none" stroke="#38bdf8" stroke-opacity=".55" stroke-width="28" stroke-linecap="round"/>
+      <circle cx="471" cy="431" r="26" fill="#fff" fill-opacity=".46"/>
+</svg>

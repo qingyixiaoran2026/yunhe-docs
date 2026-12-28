@@ -28,10 +28,10 @@ function execSqlFile(db, filePath) {
 }
 
 await check(
-  "自动按序识别 drizzle 目录下全部 40 个 SQL 迁移文件（含 0023 安全索引、0024 表格实时协同、0025 内联批注锚点、0026 分享权限、0027 AI 设置、0028 表格批注与版本、0029 分享通知链接、0030 AI 用量与文档开关、0031 审计/附件检索/两步验证/SSO、0032 用户资料、0033 邮箱验证、0034 自定义头像、0035 表格编辑租约、0036 好友私信、0037 唯一账号名与搜索隐私、0038 AI 小助手与欢迎消息、0039 空间资料与系统通知）",
+  "自动按序识别 drizzle 目录下全部 45 个 SQL 迁移文件（含 0023 安全索引、0024 表格实时协同、0025 内联批注锚点、0026 分享权限、0027 AI 设置、0028 表格批注与版本、0029 分享通知链接、0030 AI 用量与文档开关、0031 审计/附件检索/两步验证/SSO、0032 用户资料、0033 邮箱验证、0034 自定义头像、0035 表格编辑租约、0036 好友私信、0037 唯一账号名与搜索隐私、0038 AI 小助手与欢迎消息、0039 空间资料与系统通知、0040 消息附件与空间图标、0041 移除欢迎示例文档、0042 找回密码与消息偏好、0043 群聊、0044 群公告）",
   () => {
     const files = listMigrationFiles(join(root, "drizzle"));
-    assert.ok(files.length >= 40, "迁移文件数量应不少于 40 个");
+    assert.ok(files.length >= 45, "迁移文件数量应不少于 45 个");
     assert.equal(files[0], "0000_heavy_sebastian_shaw.sql");
     assert.ok(files.includes("0018_sheet_pages.sql"));
     assert.ok(files.includes("0021_pdf_jobs.sql"));
@@ -40,7 +40,7 @@ await check(
     assert.ok(files.includes("0024_sheet_realtime_collab.sql"));
     assert.ok(files.includes("0025_comment_inline_anchor.sql"));
     assert.ok(files.includes("0026_share_link_permissions.sql"));
-    assert.equal(files[files.length - 1], "0039_space_profiles_and_notice.sql");
+    assert.equal(files[files.length - 1], "0044_group_announcement.sql");
     const sorted = [...files].sort();
     assert.deepEqual(files, sorted);
   }
@@ -79,7 +79,7 @@ await check(
 );
 
 await check(
-  "全量 40 份 SQL 迁移在空 SQLite 上可执行，且幂等迁移支持旧库基线登记与重复执行零报错",
+  "全量 45 份 SQL 迁移在空 SQLite 上可执行，且幂等迁移支持旧库基线登记与重复执行零报错",
   () => {
     const drizzleDir = join(root, "drizzle");
     const files = listMigrationFiles(drizzleDir);
@@ -229,6 +229,16 @@ await check(
     );
     assert.ok(tables.has("email_verification_codes"), "应包含邮箱验证码表");
     assert.ok(
+      tables.has("password_reset_codes") && tables.has("message_preferences"),
+      "应包含找回密码验证码与消息偏好表"
+    );
+    assert.ok(
+      tables.has("chat_groups") &&
+        tables.has("chat_group_members") &&
+        tables.has("chat_group_messages"),
+      "应包含群聊、成员与群消息表"
+    );
+    assert.ok(
       commentCols.includes("sheet_page_id") &&
         commentCols.includes("anchor_cell"),
       "comments 应包含表格批注锚点列"
@@ -287,9 +297,10 @@ await check(
       executeFile: (absPath) => execSqlFile(legacy, absPath),
       log: () => {},
     });
-    assert.equal(upgradeRun.baselined.length, files.length - 1);
+    assert.equal(upgradeRun.baselined.length, files.length - 2);
     assert.deepEqual(upgradeRun.applied, [
-      "0039_space_profiles_and_notice.sql",
+      "0041_remove_welcome_seed_doc.sql",
+      "0044_group_announcement.sql",
     ]);
     legacy.close();
   }

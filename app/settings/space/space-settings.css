@@ -157,6 +157,173 @@ body.messenger-sidepanel .space-settings-main {
   border-radius: 15px;
   font-size: 23px;
 }
+.space-settings-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.space-icon-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 19px;
+  padding: 13px 14px;
+  border: 1px solid #e4e9f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.space-icon-setting > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.space-icon-setting strong {
+  color: #354152;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.space-icon-setting small {
+  color: #7f8a99;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.space-icon-setting > div:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.space-icon-setting button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #d5dfec;
+  border-radius: 6px;
+  background: #fff;
+  color: #426599;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.space-icon-setting button:hover:not(:disabled) {
+  border-color: #9db5d5;
+  background: #f2f7fd;
+}
+.space-icon-setting button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.space-icon-setting button.space-icon-remove {
+  color: #8b5a55;
+}
+.space-members-card {
+  margin-top: 18px;
+}
+.space-members-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 72px;
+  color: #7d8999;
+  font-size: 12px;
+}
+.space-members-list {
+  display: flex;
+  flex-direction: column;
+}
+.space-member-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 2px;
+  border-bottom: 1px solid #edf0f4;
+}
+.space-member-row:last-child {
+  border-bottom: 0;
+}
+.space-member-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 650;
+  flex: none;
+}
+.space-member-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.space-member-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.space-member-row strong,
+.space-member-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-member-row strong {
+  color: #344052;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.space-member-row small {
+  color: #8490a0;
+  font-size: 10.5px;
+}
+.space-member-row select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #d5dde8;
+  border-radius: 6px;
+  background: #fff;
+  color: #4b5768;
+  font-size: 11.5px;
+}
+.space-member-remove {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: #9b6b66;
+}
+.space-member-remove:hover:not(:disabled) {
+  background: #fff1ef;
+  color: #b5453d;
+}
+.space-member-role {
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: #eef2f7;
+  color: #5f6c7d;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.space-member-role.role-owner {
+  background: #fff2d8;
+  color: #946416;
+}
+.space-member-role.role-editor {
+  background: #eaf2ff;
+  color: #3565b2;
+}
 .workspace-style-blue {
   --space-bg: #eaf1ff;
   --space-fg: #2f63bd;

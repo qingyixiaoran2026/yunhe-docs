@@ -16,6 +16,7 @@ import { sendSystemNotice } from "@/app/server/assistant";
 import { FILE_DELETE_CHILD_TABLES } from "@/app/server/file-cleanup";
 import { chunkArray } from "@/app/server/sql-chunks";
 import { kickRealtimeUser } from "@/worker/realtime";
+import { workspaceIconUrlFor } from "@/app/server/session";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,8 @@ async function workspaceDetails(ctx: Awaited<ReturnType<typeof context>>) {
   ]);
   return {
     ...ctx.workspace,
+    iconUrl: workspaceIconUrlFor(ctx.workspace.id, ctx.workspace.iconKey),
+    iconKey: undefined,
     personal: ctx.workspace.id === personalId,
     memberCount: Number(members?.total || 0),
     fileCount: Number(files?.total || 0),

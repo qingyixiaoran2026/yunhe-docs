@@ -1,0 +1,24 @@
+/* 统一品牌标记：使用“云环”矢量图标，不再用纯色方块占位。 */
+body .docs-home .brand-mark,
+body .login-brand-mark,
+body .account-brand-mark {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 11px !important;
+  background: transparent !important;
+  box-shadow: 0 3px 10px rgba(37, 80, 150, 0.18) !important;
+}
+
+body .docs-home .brand-mark img,
+body .login-brand-mark img,
+body .account-brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+body .docs-home .brand-mark > span {
+  display: none;
+}

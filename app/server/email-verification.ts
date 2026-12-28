@@ -50,7 +50,10 @@ function equalHex(left: string, right: string): boolean {
   return difference === 0;
 }
 
-async function sendWithResend(email: string, code: string): Promise<void> {
+export async function sendResendEmail(
+  email: string,
+  message: { subject: string; html: string }
+): Promise<void> {
   const apiKey = env.RESEND_API_KEY?.trim();
   const from = env.EMAIL_FROM?.trim();
   if (!apiKey || !from) throw new HttpError(503, "邮件服务尚未配置。");
@@ -63,23 +66,30 @@ async function sendWithResend(email: string, code: string): Promise<void> {
     body: JSON.stringify({
       from,
       to: [email],
-      subject: "云合文档邮箱验证码",
-      html:
-        "<div style=\"font-family:Arial,'Microsoft YaHei',sans-serif;line-height:1.8;color:#1f2329\">" +
-        '<h2 style="margin:0 0 12px">验证你的云合文档邮箱</h2>' +
-        "<p>请在注册页面输入下面的 6 位验证码：</p>" +
-        '<p style="font-size:30px;font-weight:700;letter-spacing:8px;color:#3370ff;margin:18px 0">' +
-        code +
-        "</p>" +
-        "<p>验证码 10 分钟内有效，只能使用一次。如果不是你本人操作，请忽略这封邮件。</p>" +
-        "</div>",
+      subject: message.subject,
+      html: message.html,
     }),
     signal: AbortSignal.timeout(12_000),
   }).catch(() => null);
   if (!response?.ok) {
     console.error("Resend email failed", response?.status ?? "network");
-    throw new HttpError(502, "验证邮件发送失败，请稍后重试。");
+    throw new HttpError(502, "邮件发送失败，请稍后重试。");
   }
+}
+
+function sendWithResend(email: string, code: string): Promise<void> {
+  return sendResendEmail(email, {
+    subject: "云合文档邮箱验证码",
+    html:
+      "<div style=\"font-family:Arial,'Microsoft YaHei',sans-serif;line-height:1.8;color:#1f2329\">" +
+      '<h2 style="margin:0 0 12px">验证你的云合文档邮箱</h2>' +
+      "<p>请在注册页面输入下面的 6 位验证码：</p>" +
+      '<p style="font-size:30px;font-weight:700;letter-spacing:8px;color:#3370ff;margin:18px 0">' +
+      code +
+      "</p>" +
+      "<p>验证码 10 分钟内有效，只能使用一次。如果不是你本人操作，请忽略这封邮件。</p>" +
+      "</div>",
+  });
 }
 
 export async function issueEmailVerificationCode(

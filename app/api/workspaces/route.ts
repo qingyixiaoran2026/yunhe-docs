@@ -10,7 +10,7 @@ import {
   personalWorkspaceId,
   validName,
 } from "@/app/server/store";
-import { avatarUrlFor } from "@/app/server/session";
+import { avatarUrlFor, workspaceIconUrlFor } from "@/app/server/session";
 export const dynamic = "force-dynamic";
 export async function GET() {
   return api(async () => {
@@ -18,7 +18,7 @@ export async function GET() {
     const personalId = await personalWorkspaceId(ctx.user.id);
     const rows = await ctx.db
       .prepare(
-        "SELECT w.id, w.name, w.description, w.color_style AS colorStyle, w.created_at AS createdAt, m.role, m.joined_at AS joinedAt, (SELECT COUNT(*) FROM memberships mm WHERE mm.workspace_id = w.id) AS memberCount, (SELECT COUNT(*) FROM files f WHERE f.workspace_id = w.id AND f.trashed = 0) AS fileCount FROM memberships m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? AND w.id != ? ORDER BY m.joined_at"
+        "SELECT w.id, w.name, w.description, w.color_style AS colorStyle, w.icon_key AS iconKey, w.created_at AS createdAt, m.role, m.joined_at AS joinedAt, (SELECT COUNT(*) FROM memberships mm WHERE mm.workspace_id = w.id) AS memberCount, (SELECT COUNT(*) FROM files f WHERE f.workspace_id = w.id AND f.trashed = 0) AS fileCount FROM memberships m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? AND w.id != ? ORDER BY m.joined_at"
       )
       .bind(ctx.user.id, personalId)
       .all<{
@@ -26,6 +26,7 @@ export async function GET() {
         name: string;
         description: string;
         colorStyle: string;
+        iconKey: string | null;
         createdAt: string;
         role: string;
         joinedAt: string;
@@ -72,6 +73,8 @@ export async function GET() {
     return json({
       spaces: rows.results.map((row) => ({
         ...row,
+        iconUrl: workspaceIconUrlFor(row.id, row.iconKey),
+        iconKey: undefined,
         memberCount: Number(row.memberCount || 0),
         fileCount: Number(row.fileCount || 0),
         members: byWorkspace.get(row.id) || [],

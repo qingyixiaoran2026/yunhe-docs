@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="青岚">
+<defs>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+    <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#0b1b3a" flood-opacity=".28"/>
+  </filter>
+  <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".48"/>
+    <stop offset=".38" stop-color="#fff" stop-opacity=".08"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".22"/>
+  </linearGradient>
+
+      <linearGradient id="bg" x1="130" y1="80" x2="900" y2="940" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#0d9488"/><stop offset=".48" stop-color="#0891b2"/><stop offset="1" stop-color="#2563eb"/>
+      </linearGradient>
+      <linearGradient id="mist" x1="230" y1="300" x2="820" y2="700" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#fff"/><stop offset=".58" stop-color="#ecfeff"/><stop offset="1" stop-color="#99f6e4"/>
+      </linearGradient>
+      <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(300 190) rotate(48) scale(760)">
+        <stop stop-color="#ccfbf1" stop-opacity=".46"/><stop offset="1" stop-color="#ccfbf1" stop-opacity="0"/>
+      </radialGradient>
+      </defs>
+
+      <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>
+      <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#glow)"/>
+      <rect x="55" y="55" width="914" height="914" rx="212" fill="none" stroke="url(#sheen)" stroke-width="12"/>
+      <g filter="url(#shadow)">
+        <rect x="238" y="500" width="556" height="190" rx="95" fill="url(#mist)"/>
+        <circle cx="365" cy="520" r="132" fill="url(#mist)"/>
+        <circle cx="512" cy="438" r="170" fill="url(#mist)"/>
+        <circle cx="670" cy="522" r="138" fill="url(#mist)"/>
+      </g>
+      <path d="M310 584c53-66 132-106 220-106 101 0 191 52 243 132" fill="none" stroke="#14b8a6" stroke-opacity=".54" stroke-width="34" stroke-linecap="round"/>
+      <path d="M326 650c81 35 164 43 249 23 80-19 146-62 197-126" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="26" stroke-linecap="round"/>
+      <circle cx="420" cy="417" r="31" fill="#fff" fill-opacity=".58"/>
+      <circle cx="666" cy="329" r="20" fill="#fff" fill-opacity=".4"/>
+</svg>
