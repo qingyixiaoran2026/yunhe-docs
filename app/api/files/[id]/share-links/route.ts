@@ -1,5 +1,7 @@
 import { activity, api, body, context, getFile, HttpError, json, mutation, RouteParams } from "@/app/server/store";
 import { DOCUMENT_MIME } from "@/app/server/documents";
+import { SHEET_MIME } from "@/app/server/sheets";
+import { artifactTypeFromMime } from "@/app/server/artifacts";
 import { hashSharePassword, hashShareToken, randomShareToken } from "@/app/server/share";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +30,14 @@ export async function POST(request: Request, route: RouteParams) {
     if (!membership || membership.role === "viewer") {
       throw new HttpError(403, "只有空间管理员或空间编辑者可以创建分享链接。");
     }
-    if (file.mime !== DOCUMENT_MIME) throw new HttpError(400, "只有在线文档可以创建分享链接。");
+    const shareable =
+      file.kind === "file" &&
+      (file.mime === DOCUMENT_MIME ||
+        file.mime === SHEET_MIME ||
+        Boolean(artifactTypeFromMime(file.mime)));
+    if (!shareable) {
+      throw new HttpError(400, "只有在线文档、表格或在线内容可以创建分享链接。");
+    }
     const input = await body(request);
     const role = input.role === undefined || input.role === null ? "viewer" : input.role;
     if (role !== "viewer" && role !== "editor") throw new HttpError(400, "分享角色只能是只读（viewer）或可编辑（editor）。");

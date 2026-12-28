@@ -252,3 +252,64 @@
   .document-file-menu{position:fixed;left:10px;top:64px;width:min(250px,calc(100vw - 20px))}
   .document-statusbar .status-ai-button{font-size:0}
 }
+
+/* ===== 选中文字浮动格式条 / 斜杠插块菜单 / 代码块语言栏 ===== */
+.doc-bubble-bar{
+  position:fixed;z-index:46;transform:translateX(-50%);
+  display:inline-flex;align-items:center;gap:2px;padding:5px 7px;
+  border:1px solid #dce2ec;border-radius:9px;background:#fff;
+  box-shadow:0 10px 30px rgba(24,35,54,.16);
+}
+.doc-bubble-bar button{
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:28px;min-width:28px;padding:0 6px;border-radius:6px;
+  color:#485364;font-size:12px;white-space:nowrap;
+}
+.doc-bubble-bar button:hover{background:#f0f4fa;color:#245bdb}
+.doc-bubble-bar button.active{background:#e8f0ff;color:#245bdb;font-weight:600}
+.doc-bubble-bar .bubble-text-btn{padding:0 8px}
+.doc-bubble-bar .bubble-text-btn.ai{color:#245bdb;background:#f2f6ff}
+.doc-bubble-bar .bubble-text-btn.ai:hover{background:#e4eeff}
+.doc-bubble-bar i{display:block;width:1px;height:16px;margin:0 4px;background:#e4e8ef}
+
+.doc-slash-menu{
+  position:fixed;z-index:47;width:264px;max-height:330px;display:flex;flex-direction:column;
+  border:1px solid #dce2ec;border-radius:10px;background:#fff;
+  box-shadow:0 16px 44px rgba(20,30,48,.18);overflow:hidden;
+}
+.doc-slash-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 11px 6px;border-bottom:1px solid #eef1f5;font-size:11px;color:#7e8795;
+}
+.doc-slash-head small{font-size:10px;color:#9ea6b2}
+.doc-slash-list{overflow:auto;padding:5px;display:flex;flex-direction:column;gap:2px;overscroll-behavior:contain}
+.doc-slash-list button{
+  display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border-radius:7px;
+  text-align:left;color:#2c3440;background:transparent;
+}
+.doc-slash-list button.active,.doc-slash-list button:hover{background:#edf3ff;color:#2157cc}
+.doc-slash-badge{
+  display:grid;place-items:center;width:28px;height:28px;border-radius:6px;flex:none;
+  border:1px solid #e2e7f0;background:#f7f9fc;color:#47679e;font-size:11px;font-weight:650;
+}
+.doc-slash-list button.active .doc-slash-badge{border-color:#c6d8fa;background:#fff;color:#245bdb}
+.doc-slash-meta{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.doc-slash-meta strong{font-size:12.5px;font-weight:600;line-height:1.3}
+.doc-slash-meta small{font-size:10.5px;color:#838d9c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-slash-empty{padding:18px 12px;text-align:center;font-size:12px;color:#8d96a4}
+
+.doc-code-bar{
+  position:fixed;z-index:44;display:inline-flex;align-items:center;gap:6px;
+  padding:4px 6px;border:1px solid #dce2ec;border-radius:7px;
+  background:rgba(255,255,255,.94);backdrop-filter:blur(6px);
+  box-shadow:0 4px 14px rgba(24,35,54,.1);
+}
+.doc-code-bar select{
+  height:24px;padding:0 6px;border:1px solid #dfe4ec;border-radius:5px;
+  background:#fff;color:#3c4654;font-size:11px;cursor:pointer;
+}
+.doc-code-bar button{
+  display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 7px;
+  border-radius:5px;color:#4f5b6c;font-size:11px;
+}
+.doc-code-bar button:hover{background:#edf2fb;color:#245bdb}

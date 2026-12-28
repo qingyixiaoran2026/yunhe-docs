@@ -198,6 +198,11 @@ export function requireDb(): D1Database {
   if (!env.DB) throw new HttpError(503, "存储服务正在准备，请稍后重试。");
   return env.DB;
 }
+export function requireObjectStore(): ObjectStore {
+  const bucket = resolveObjectStore(env);
+  if (!bucket) throw new HttpError(503, "存储服务正在准备，请稍后重试。");
+  return bucket;
+}
 export async function personalWorkspaceId(userId: string): Promise<string> {
   return `ws_${(await hash(userId)).slice(0, 32)}`;
 }

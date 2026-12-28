@@ -32,6 +32,8 @@
 .sheet-save.readonly{border-color:#e2e7ec;background:#f5f7f9;color:#7c8a95}
 .sheet-role{flex:none;height:26px;padding:0 10px;border-radius:99px;background:#f2f6f2;color:#6e7481;font-size:10.5px;display:inline-flex;align-items:center}
 .sheet-role.viewer{background:#f4f6f8;color:#7e8c96}
+.sheet-share-btn{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px;border:1px solid #3370ff;border-radius:7px;background:#3370ff;color:#fff;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap}
+.sheet-share-btn:hover{background:#245bdb;border-color:#245bdb}
 
 /* 工具栏 */
 .sheet-toolbar{position:sticky;top:62px;z-index:19;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 20px;background:#fbfdf9;border-bottom:1px solid #e7ece6}
@@ -58,6 +60,10 @@
 .sheet-grid td.selected{background:#f0f3fa}
 .sheet-grid td.has-formula .sheet-cell span{color:#245bdb;font-weight:500}
 .sheet-grid td.selected:after{content:"";position:absolute;inset:0;border:2px solid #3370ff;border-radius:2px;pointer-events:none;z-index:1}
+.sheet-grid td.fill-target{background:#eef5ff}
+.sheet-grid td.fill-target:after{content:"";position:absolute;inset:0;border:1.5px dashed #3370ff;pointer-events:none;z-index:2}
+.sheet-fill-handle{position:absolute;right:-4px;bottom:-4px;width:9px;height:9px;background:#3370ff;border:1.5px solid #fff;border-radius:1.5px;cursor:crosshair;z-index:3;box-shadow:0 1px 3px rgba(31,35,41,.28)}
+.sheet-fill-handle:hover{transform:scale(1.2)}
 .sheet-cell{display:flex;align-items:center;width:100%;height:100%;padding:0 7px;color:#3b3e45;font-size:12px;line-height:1;overflow:hidden;white-space:pre;text-overflow:ellipsis;cursor:cell;outline:none;user-select:none}
 .sheet-cell>span{overflow:hidden;text-overflow:ellipsis;white-space:pre}
 .sheet-cell:focus-visible{outline:none;background:#f0f3fa;box-shadow:inset 0 0 0 2px #2869f6}
@@ -102,6 +108,7 @@
   .sheet-logo{display:none}
   .sheet-title{width:min(46vw,240px);font-size:13px;height:32px}
   .sheet-save{padding:0 7px;font-size:9.5px}
+  .sheet-share-btn{height:28px;padding:0 9px;font-size:11px;gap:4px}
   .sheet-toolbar{top:54px;gap:6px;padding:7px 10px}
   .sheet-tool{height:28px;padding:0 9px;font-size:10.5px}
   .sheet-size{font-size:10px}

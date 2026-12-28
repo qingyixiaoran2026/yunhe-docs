@@ -37,6 +37,7 @@ import {
   RefreshCw,
   Rows3,
   Search,
+  Share2,
   Sparkles,
   Table,
   Undo2,
@@ -90,6 +91,7 @@ const SheetPivotPanel = lazy(() => import("../SheetPivotPanel"));
 const SheetAiPanel = lazy(() => import("../SheetAiPanel"));
 const SheetCommentsPanel = lazy(() => import("../SheetCommentsPanel"));
 const SheetVersionsPanel = lazy(() => import("../SheetVersionsPanel"));
+const SharePanel = lazy(() => import("../../docs/SharePanel"));
 
 type Role = "owner" | "editor" | "viewer";
 type SheetPage = { id: string; name: string; cols: number; rows: number };
@@ -405,6 +407,8 @@ type GridCellProps = {
   editDraft: string;
   isSelected: boolean;
   isActive: boolean;
+  isFillAnchor: boolean;
+  isFillTarget: boolean;
   readOnly: boolean;
   width?: number;
   hasComment?: boolean;
@@ -416,6 +420,14 @@ type GridCellProps = {
     shiftKey: boolean,
     target: HTMLDivElement
   ) => void;
+  onDragStartSelect: (
+    col: number,
+    row: number,
+    shiftKey: boolean,
+    target: HTMLDivElement
+  ) => void;
+  onDragEnterCell: (col: number, row: number) => void;
+  onStartFillDrag: (event: React.MouseEvent<HTMLSpanElement>) => void;
   onStartEdit: (cell: string, col: number, row: number) => void;
   onCellKeyDown: (
     event: React.KeyboardEvent<HTMLDivElement>,
@@ -444,12 +456,17 @@ const GridCell = memo(function GridCell({
   editDraft,
   isSelected,
   isActive,
+  isFillAnchor,
+  isFillTarget,
   readOnly,
   width,
   hasComment,
   peerActive,
   peerOutline,
   onSelect,
+  onDragStartSelect,
+  onDragEnterCell,
+  onStartFillDrag,
   onStartEdit,
   onCellKeyDown,
   onEditChange,
@@ -496,11 +513,13 @@ const GridCell = memo(function GridCell({
       className={
         (isSelected ? "selected " : "") +
         (isActive ? "active " : "") +
+        (isFillTarget ? "fill-target " : "") +
         (raw.startsWith("=") ? "has-formula " : "") +
         (isMerged ? "merged " : "") +
         (peerActive ? "peer-active" : peerOutline ? "peer-range" : "")
       }
       style={tdStyle}
+      onMouseEnter={() => onDragEnterCell(col, row)}
     >
       {isEditing ? (
         <input
@@ -527,6 +546,10 @@ const GridCell = memo(function GridCell({
           aria-readonly={readOnly}
           title={raw || undefined}
           style={inline}
+          onMouseDown={(event) => {
+            if (event.button !== 0) return;
+            onDragStartSelect(col, row, event.shiftKey, event.currentTarget);
+          }}
           onClick={(event) =>
             onSelect(col, row, event.shiftKey, event.currentTarget)
           }
@@ -548,6 +571,15 @@ const GridCell = memo(function GridCell({
             </span>
           )}
         </div>
+      )}
+      {isFillAnchor && (
+        <span
+          className="sheet-fill-handle"
+          role="presentation"
+          title="拖动右下角自动填充序列或公式"
+          onMouseDown={onStartFillDrag}
+          onClick={(event) => event.stopPropagation()}
+        />
       )}
       {hasComment && <span className="sheet-comment-dot" aria-hidden="true" />}
     </td>
@@ -605,6 +637,7 @@ function SheetEditor({ id }: { id: string }) {
   const [aiMode, setAiMode] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [sheetComments, setSheetComments] = useState<SheetComment[]>([]);
   const lastAutoVersionFpRef = useRef("");
   const [pivotMode, setPivotMode] = useState(false);
@@ -646,16 +679,38 @@ function SheetEditor({ id }: { id: string }) {
   const clipboardRef = useRef("");
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
-  const undoStack = useRef<{ cell: string; before: string; after: string }[]>(
-    []
-  );
-  const redoStack = useRef<{ cell: string; before: string; after: string }[]>(
-    []
-  );
+  type HistoryChange = { cell: string; before: string; after: string };
+  type HistoryEntry = { changes: HistoryChange[] };
+  const undoStack = useRef<HistoryEntry[]>([]);
+  const redoStack = useRef<HistoryEntry[]>([]);
   const syncHistoryFlags = useCallback(() => {
     setCanUndo(undoStack.current.length > 0);
     setCanRedo(redoStack.current.length > 0);
   }, []);
+  const pushHistory = useCallback(
+    (changes: HistoryChange[]) => {
+      const effective = changes.filter((item) => item.before !== item.after);
+      if (!effective.length) return;
+      undoStack.current.push({ changes: effective });
+      if (undoStack.current.length > 80) undoStack.current.shift();
+      redoStack.current = [];
+      syncHistoryFlags();
+    },
+    [syncHistoryFlags]
+  );
+  const dragModeRef = useRef<"select" | "fill" | null>(null);
+  const [fillTarget, setFillTarget] = useState<{
+    minCol: number;
+    maxCol: number;
+    minRow: number;
+    maxRow: number;
+  } | null>(null);
+  const fillTargetRef = useRef<{
+    minCol: number;
+    maxCol: number;
+    minRow: number;
+    maxRow: number;
+  } | null>(null);
   const aliveRef = useRef(true);
   const editingRef = useRef<EditState | null>(null);
   const cellsRef = useRef<Record<string, SheetCell>>({});
@@ -1683,9 +1738,10 @@ function SheetEditor({ id }: { id: string }) {
         const top = undoStack.current[undoStack.current.length - 1];
         if (
           top &&
-          top.cell === cell &&
-          top.after === value &&
-          top.before === previousValue
+          top.changes.length === 1 &&
+          top.changes[0].cell === cell &&
+          top.changes[0].after === value &&
+          top.changes[0].before === previousValue
         ) {
           undoStack.current.pop();
           syncHistoryFlags();
@@ -1926,10 +1982,7 @@ function SheetEditor({ id }: { id: string }) {
     const before = cells[activeCell]?.value ?? "";
     const draft = formulaDraft ?? before;
     if (draft !== before) {
-      undoStack.current.push({ cell: activeCell, before, after: draft });
-      if (undoStack.current.length > 80) undoStack.current.shift();
-      redoStack.current = [];
-      syncHistoryFlags();
+      pushHistory([{ cell: activeCell, before, after: draft }]);
       void saveCell(activeCell, draft, before, formulaBaseRevRef.current);
     }
     setFormulaEditing(false);
@@ -1983,10 +2036,7 @@ function SheetEditor({ id }: { id: string }) {
     setEditing(null);
     if (draft !== (cells[cell]?.value ?? "")) {
       const before = cells[cell]?.value ?? "";
-      undoStack.current.push({ cell, before, after: draft });
-      if (undoStack.current.length > 80) undoStack.current.shift();
-      redoStack.current = [];
-      syncHistoryFlags();
+      pushHistory([{ cell, before, after: draft }]);
       void saveCell(cell, draft, before, rev);
     }
     if (move) moveSelection(col, row, move);
@@ -1998,19 +2048,33 @@ function SheetEditor({ id }: { id: string }) {
   }
 
   function undoCell() {
-    const item = undoStack.current.pop();
-    if (!item) return;
-    redoStack.current.push(item);
+    const entry = undoStack.current.pop();
+    if (!entry || !entry.changes.length) return;
+    redoStack.current.push(entry);
     syncHistoryFlags();
-    void saveCell(item.cell, item.before);
+    if (entry.changes.length === 1) {
+      const single = entry.changes[0];
+      void saveCell(single.cell, single.before);
+    } else {
+      void writeBatch(
+        entry.changes.map((item) => ({ cell: item.cell, value: item.before }))
+      ).catch(() => {});
+    }
   }
 
   function redoCell() {
-    const item = redoStack.current.pop();
-    if (!item) return;
-    undoStack.current.push(item);
+    const entry = redoStack.current.pop();
+    if (!entry || !entry.changes.length) return;
+    undoStack.current.push(entry);
     syncHistoryFlags();
-    void saveCell(item.cell, item.after);
+    if (entry.changes.length === 1) {
+      const single = entry.changes[0];
+      void saveCell(single.cell, single.after);
+    } else {
+      void writeBatch(
+        entry.changes.map((item) => ({ cell: item.cell, value: item.after }))
+      ).catch(() => {});
+    }
   }
 
   function toggleFreeze() {
@@ -2092,6 +2156,13 @@ function SheetEditor({ id }: { id: string }) {
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "排序失败。");
+      pushHistory(
+        updates.map((item) => ({
+          cell: item.cell,
+          before: valueOf(item.cell),
+          after: item.value,
+        }))
+      );
       applyBatchResult(data);
       setNotice(
         direction === "asc"
@@ -2218,8 +2289,14 @@ function SheetEditor({ id }: { id: string }) {
       });
     });
     if (!updates.length) return;
+    const historyChanges = updates.map((item) => ({
+      cell: item.cell,
+      before: cellsRef.current[item.cell]?.value ?? "",
+      after: item.value,
+    }));
     try {
       await writeBatch(updates);
+      pushHistory(historyChanges);
       setNotice(
         "已粘贴 " +
           updates.length +
@@ -2240,13 +2317,143 @@ function SheetEditor({ id }: { id: string }) {
       (cell) => (cells[cell]?.value ?? "") !== ""
     );
     if (!targets.length) return;
+    const historyChanges = targets.map((cell) => ({
+      cell,
+      before: cellsRef.current[cell]?.value ?? "",
+      after: "",
+    }));
     if (targets.length === 1) {
-      void saveCell(targets[0], "");
+      pushHistory(historyChanges);
+      void saveCell(targets[0], "", historyChanges[0].before);
       return;
     }
     try {
       await writeBatch(targets.map((cell) => ({ cell, value: "" })));
+      pushHistory(historyChanges);
       setNotice("已清空 " + targets.length + " 个单元格。");
+    } catch {
+      /* 错误已提示 */
+    }
+  }
+
+  function computeFilledValue(
+    sourceSeries: string[],
+    stepOffset: number,
+    rowDelta: number,
+    colDelta: number
+  ): string {
+    const len = sourceSeries.length;
+    if (!len) return "";
+    const baseIdx = ((stepOffset % len) + len) % len;
+    const sample = sourceSeries[baseIdx] ?? "";
+    if (sample.startsWith("=")) {
+      return translateFormula(sample, rowDelta, colDelta).slice(0, 4000);
+    }
+    if (len >= 2) {
+      const nums = sourceSeries.map((v) => (v.trim() === "" ? NaN : Number(v)));
+      if (nums.every((n) => Number.isFinite(n))) {
+        const diff = nums[1] - nums[0];
+        const isArithmetic = nums.every(
+          (n, idx) => idx === 0 || Math.abs(n - nums[idx - 1] - diff) < 1e-9
+        );
+        if (isArithmetic) {
+          const val = nums[0] + diff * stepOffset;
+          const rounded = Math.round(val * 1e9) / 1e9;
+          return String(rounded);
+        }
+      }
+    }
+    if (len === 1 && /^\d{4}-\d{2}-\d{2}$/.test(sample.trim())) {
+      const baseDate = new Date(sample.trim() + "T00:00:00Z");
+      if (!Number.isNaN(baseDate.getTime())) {
+        baseDate.setUTCDate(baseDate.getUTCDate() + stepOffset);
+        return baseDate.toISOString().slice(0, 10);
+      }
+    }
+    if (len === 1) {
+      const m = /^(.*?)(\d+)([^\d]*)$/.exec(sample);
+      if (m && m[1].trim() !== "") {
+        const num = Number.parseInt(m[2], 10) + stepOffset;
+        if (Number.isFinite(num) && num >= 0) {
+          const padded =
+            m[2].length > 1 && m[2].startsWith("0")
+              ? String(num).padStart(m[2].length, "0")
+              : String(num);
+          return (m[1] + padded + m[3]).slice(0, 4000);
+        }
+      }
+    }
+    return sample;
+  }
+
+  async function commitFillRange(target: {
+    minCol: number;
+    maxCol: number;
+    minRow: number;
+    maxRow: number;
+  }) {
+    if (!canEdit) return;
+    const srcMinC = bounds.minCol;
+    const srcMaxC = bounds.maxCol;
+    const srcMinR = bounds.minRow;
+    const srcMaxR = bounds.maxRow;
+    const srcRows = srcMaxR - srcMinR + 1;
+    const srcCols = srcMaxC - srcMinC + 1;
+    const updates: { cell: string; value: string }[] = [];
+
+    if (target.maxRow > srcMaxR || target.minRow < srcMinR) {
+      for (let col = srcMinC; col <= srcMaxC; col += 1) {
+        const series: string[] = [];
+        for (let r = srcMinR; r <= srcMaxR; r += 1) {
+          series.push(cellsRef.current[cellName(col, r)]?.value ?? "");
+        }
+        for (let row = target.minRow; row <= target.maxRow; row += 1) {
+          if (row >= srcMinR && row <= srcMaxR) continue;
+          const stepOffset = row - srcMinR;
+          const srcRow =
+            srcMinR + (((stepOffset % srcRows) + srcRows) % srcRows);
+          const value = computeFilledValue(
+            series,
+            stepOffset,
+            row - srcRow,
+            0
+          );
+          updates.push({ cell: cellName(col, row), value });
+        }
+      }
+    } else if (target.maxCol > srcMaxC || target.minCol < srcMinC) {
+      for (let row = srcMinR; row <= srcMaxR; row += 1) {
+        const series: string[] = [];
+        for (let c = srcMinC; c <= srcMaxC; c += 1) {
+          series.push(cellsRef.current[cellName(c, row)]?.value ?? "");
+        }
+        for (let col = target.minCol; col <= target.maxCol; col += 1) {
+          if (col >= srcMinC && col <= srcMaxC) continue;
+          const stepOffset = col - srcMinC;
+          const srcCol =
+            srcMinC + (((stepOffset % srcCols) + srcCols) % srcCols);
+          const value = computeFilledValue(
+            series,
+            stepOffset,
+            0,
+            col - srcCol
+          );
+          updates.push({ cell: cellName(col, row), value });
+        }
+      }
+    }
+    if (!updates.length) return;
+    const historyChanges = updates.map((item) => ({
+      cell: item.cell,
+      before: cellsRef.current[item.cell]?.value ?? "",
+      after: item.value,
+    }));
+    try {
+      await writeBatch(updates);
+      pushHistory(historyChanges);
+      setSelection({ col: target.minCol, row: target.minRow });
+      setRangeEnd({ col: target.maxCol, row: target.maxRow });
+      setNotice("已自动填充 " + updates.length + " 个单元格。");
     } catch {
       /* 错误已提示 */
     }
@@ -2279,6 +2486,16 @@ function SheetEditor({ id }: { id: string }) {
       if (key === "v") {
         event.preventDefault();
         void pasteSelection();
+        return;
+      }
+      if (key === "b" && canEdit) {
+        event.preventDefault();
+        void applyStyle({ bold: !activeStyle?.bold });
+        return;
+      }
+      if (key === "i" && canEdit) {
+        event.preventDefault();
+        void applyStyle({ italic: !activeStyle?.italic });
         return;
       }
     }
@@ -2894,6 +3111,8 @@ function SheetEditor({ id }: { id: string }) {
     cellKeyDown,
     editKeyDown,
     commitEdit,
+    commitFillRange,
+    bounds,
   });
   useEffect(() => {
     gridHandlersRef.current = {
@@ -2901,16 +3120,92 @@ function SheetEditor({ id }: { id: string }) {
       cellKeyDown,
       editKeyDown,
       commitEdit,
+      commitFillRange,
+      bounds,
     };
   });
+
+  useEffect(() => {
+    const onMouseUp = () => {
+      const mode = dragModeRef.current;
+      if (!mode) return;
+      dragModeRef.current = null;
+      if (mode === "fill") {
+        const target = fillTargetRef.current;
+        fillTargetRef.current = null;
+        setFillTarget(null);
+        if (target) void gridHandlersRef.current.commitFillRange(target);
+      }
+    };
+    window.addEventListener("mouseup", onMouseUp);
+    return () => window.removeEventListener("mouseup", onMouseUp);
+  }, []);
+
+  const handleDragStartSelect = useCallback(
+    (col: number, row: number, shiftKey: boolean, target: HTMLDivElement) => {
+      if (shiftKey) {
+        setRangeEnd({ col, row });
+      } else {
+        setSelection({ col, row });
+        setRangeEnd(null);
+        dragModeRef.current = "select";
+      }
+      target.focus({ preventScroll: true });
+    },
+    []
+  );
+
+  const handleDragEnterCell = useCallback((col: number, row: number) => {
+    const mode = dragModeRef.current;
+    if (!mode) return;
+    if (mode === "select") {
+      setRangeEnd({ col, row });
+      return;
+    }
+    if (mode === "fill") {
+      const b = gridHandlersRef.current.bounds;
+      const vDist =
+        row > b.maxRow ? row - b.maxRow : row < b.minRow ? b.minRow - row : 0;
+      const hDist =
+        col > b.maxCol ? col - b.maxCol : col < b.minCol ? b.minCol - col : 0;
+      if (vDist === 0 && hDist === 0) {
+        fillTargetRef.current = null;
+        setFillTarget(null);
+        return;
+      }
+      const next =
+        vDist >= hDist
+          ? {
+              minCol: b.minCol,
+              maxCol: b.maxCol,
+              minRow: Math.min(b.minRow, row),
+              maxRow: Math.max(b.maxRow, row),
+            }
+          : {
+              minCol: Math.min(b.minCol, col),
+              maxCol: Math.max(b.maxCol, col),
+              minRow: b.minRow,
+              maxRow: b.maxRow,
+            };
+      fillTargetRef.current = next;
+      setFillTarget(next);
+    }
+  }, []);
+
+  const handleStartFillDrag = useCallback(
+    (event: React.MouseEvent<HTMLSpanElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      dragModeRef.current = "fill";
+      fillTargetRef.current = null;
+      setFillTarget(null);
+    },
+    []
+  );
 
   const handleSelectCell = useCallback(
     (col: number, row: number, shiftKey: boolean, target: HTMLDivElement) => {
       if (shiftKey) setRangeEnd({ col, row });
-      else {
-        setSelection({ col, row });
-        setRangeEnd(null);
-      }
       target.focus({ preventScroll: true });
     },
     []
@@ -3207,6 +3502,15 @@ function SheetEditor({ id }: { id: string }) {
             ))}
           </span>
         )}
+        <button
+          type="button"
+          className="sheet-share-btn"
+          onClick={() => setShareOpen(true)}
+          title="分享表格或管理成员权限"
+        >
+          <Share2 size={14} />
+          <span>分享</span>
+        </button>
         <span className={"sheet-role " + meta.role}>
           {meta.role === "owner"
             ? "所有者"
@@ -3888,6 +4192,20 @@ function SheetEditor({ id }: { id: string }) {
                           isActive={
                             selection.col === col && selection.row === row
                           }
+                          isFillAnchor={
+                            !readOnly &&
+                            !isEditing &&
+                            col === bounds.maxCol &&
+                            row === bounds.maxRow
+                          }
+                          isFillTarget={Boolean(
+                            fillTarget &&
+                              col >= fillTarget.minCol &&
+                              col <= fillTarget.maxCol &&
+                              row >= fillTarget.minRow &&
+                              row <= fillTarget.maxRow &&
+                              !inSelection(col, row)
+                          )}
                           readOnly={readOnly}
                           width={widthFor(col)}
                           hasComment={commentCells.has(cell)}
@@ -3904,6 +4222,9 @@ function SheetEditor({ id }: { id: string }) {
                             mark && !mark.active ? mark.color : undefined
                           }
                           onSelect={handleSelectCell}
+                          onDragStartSelect={handleDragStartSelect}
+                          onDragEnterCell={handleDragEnterCell}
+                          onStartFillDrag={handleStartFillDrag}
                           onStartEdit={handleStartEditCell}
                           onCellKeyDown={handleCellKeyDown}
                           onEditChange={handleEditChange}
@@ -4105,6 +4426,15 @@ function SheetEditor({ id }: { id: string }) {
             canRestore={meta.role === "owner"}
             onClose={() => setVersionsOpen(false)}
             onRestored={handleVersionRestored}
+            onNotice={setNotice}
+          />
+        )}
+        {shareOpen && (
+          <SharePanel
+            id={id}
+            name={meta.name}
+            kindLabel="表格"
+            onClose={() => setShareOpen(false)}
             onNotice={setNotice}
           />
         )}

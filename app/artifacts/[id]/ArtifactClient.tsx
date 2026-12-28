@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowDown,
@@ -17,6 +17,7 @@ import {
   Pencil,
   Plus,
   Send,
+  Share2,
   StickyNote,
   Trash2,
   Workflow,
@@ -28,6 +29,8 @@ import type {
   ArtifactType,
 } from "@/app/server/artifacts";
 import "./artifact.css";
+
+const SharePanel = lazy(() => import("../../docs/SharePanel"));
 
 type ArtifactData = {
   id: string;
@@ -79,8 +82,16 @@ export default function ArtifactClient({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [shareOpen, setShareOpen] = useState(false);
+  const [notice, setNotice] = useState("");
   const timerRef = useRef<number | null>(null);
   const pendingRef = useRef<ArtifactContent | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     let active = true;
@@ -214,6 +225,15 @@ export default function ArtifactClient({ id }: { id: string }) {
             ? "保存失败"
             : "已保存"}
         </div>
+        <button
+          type="button"
+          className="artifact-share-btn"
+          onClick={() => setShareOpen(true)}
+          title={"分享" + meta.label + "或管理成员权限"}
+        >
+          <Share2 size={14} />
+          <span>分享</span>
+        </button>
       </header>
       {error && (
         <div className="artifact-error" role="alert">
@@ -288,6 +308,29 @@ export default function ArtifactClient({ id }: { id: string }) {
           版本 v{artifact.version} · 更新于 {timeLabel(artifact.updatedAt)}
         </span>
       </footer>
+      <Suspense fallback={null}>
+        {shareOpen && (
+          <SharePanel
+            id={artifact.id}
+            name={artifact.name}
+            kindLabel={meta.label}
+            onClose={() => setShareOpen(false)}
+            onNotice={setNotice}
+          />
+        )}
+      </Suspense>
+      {notice && (
+        <div className="artifact-notice" role="status">
+          <span>{notice}</span>
+          <button
+            type="button"
+            aria-label="关闭提示"
+            onClick={() => setNotice("")}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

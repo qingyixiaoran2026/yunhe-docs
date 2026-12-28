@@ -13,7 +13,19 @@ type SharedAccess = { userId: string; name: string; email: string; role: string;
 
 const ROLE_LABEL: Record<string, string> = { owner: "管理员", editor: "编辑者", viewer: "查看者" };
 
-export default function SharePanel({ id, name, onClose, onNotice }: { id: string; name: string; onClose: () => void; onNotice: (message: string) => void }) {
+export default function SharePanel({
+  id,
+  name,
+  kindLabel = "文档",
+  onClose,
+  onNotice,
+}: {
+  id: string;
+  name: string;
+  kindLabel?: string;
+  onClose: () => void;
+  onNotice: (message: string) => void;
+}) {
   const panel = useRef<HTMLElement>(null);
   const [data, setData] = useState<Permissions | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +138,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
     const url = createdUrl || link;
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: name, text: "与你分享云合文档《" + name + "》", url });
+        await navigator.share({ title: name, text: "与你分享" + (kindLabel === "文档" ? "云合文档" : "云合" + kindLabel) + "《" + name + "》", url });
         return;
       } catch (cause) {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
@@ -188,7 +200,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
     try {
       await apiRequest(`/api/files/${id}/shared-access/${userId}`, { method: "DELETE" });
       setSharedAccess((current) => current.filter((item) => item.userId !== userId));
-      onNotice("已撤销 " + name + " 的文档访问权，并断开其在线的实时连接。");
+      onNotice("已撤销 " + name + " 的" + kindLabel + "访问权，并断开其在线的实时连接。");
     } catch (cause) {
       onNotice(cause instanceof Error ? cause.message : "撤销访问失败");
     } finally {
@@ -212,7 +224,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
             }
           : current,
       );
-      onNotice(canEdit ? "已允许 " + member.name + " 编辑这篇文档。" : "已收回 " + member.name + " 的单独编辑权限。");
+      onNotice(canEdit ? "已允许 " + member.name + " 编辑这份" + kindLabel + "。" : "已收回 " + member.name + " 的单独编辑权限。");
     } catch (cause) {
       onNotice(cause instanceof Error ? cause.message : "权限更新失败");
     } finally {
@@ -224,9 +236,9 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
 
   return (
     <div className="doc-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section ref={panel} className="doc-share-modal share-panel" role="dialog" aria-modal="true" aria-label="分享文档">
+      <section ref={panel} className="doc-share-modal share-panel" role="dialog" aria-modal="true" aria-label={"分享" + kindLabel}>
         <header>
-          <h2>分享文档</h2>
+          <h2>分享{kindLabel}</h2>
           <button aria-label="关闭分享" onClick={onClose}>
             <X size={20} />
           </button>
@@ -241,7 +253,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
         </p>
         <section className="share-quick" aria-label="快速分享">
           <div className="share-link">
-            <input aria-label="文档分享链接" readOnly value={createdUrl || link} onFocus={(event) => event.target.select()} />
+            <input aria-label={kindLabel + "分享链接"} readOnly value={createdUrl || link} onFocus={(event) => event.target.select()} />
             <button type="button" onClick={() => void copy()}>
               {copied ? <Check size={15} /> : <Copy size={15} />}
               {copied ? "已复制" : "复制链接"}
@@ -281,7 +293,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
         <section className="share-members" aria-label="成员权限">
           <header>
             <h3>成员权限</h3>
-            <small>{data?.canManage ? "查看者可以单独获得这篇文档的编辑权限" : "仅空间管理员可以调整"}</small>
+            <small>{data?.canManage ? "查看者可以单独获得这份" + kindLabel + "的编辑权限" : "仅空间管理员可以调整"}</small>
           </header>
           {loading ? (
             <div className="share-members-empty">
@@ -321,7 +333,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
           {data && !data.canManage ? (
             <p className="share-members-note">
               <LockKeyhole size={13} />
-              只读成员可以查看文档，但不能修改正文；需要编辑权限时请联系空间管理员。
+              只读成员可以查看{kindLabel}，但不能修改内容；需要编辑权限时请联系空间管理员。
             </p>
           ) : null}
         </section>
@@ -453,7 +465,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
           ) : (
             <p className="share-public-empty">还没有公开链接。</p>
           )}
-          <p className="share-public-warning">未限定邮箱的只读链接不需要登录即可查看；可编辑链接与限定邮箱链接需要对方登录云合账号，且仅作用于这篇文档。请只发给可信的人，随时可以撤销。</p>
+          <p className="share-public-warning">未限定邮箱的只读链接不需要登录即可查看；可编辑链接与限定邮箱链接需要对方登录云合账号，且仅作用于这份{kindLabel}。请只发给可信的人，随时可以撤销。</p>
         </section>
         <section className="share-members" aria-label="外部成员访问">
           <header>
@@ -476,7 +488,7 @@ export default function SharePanel({ id, name, onClose, onNotice }: { id: string
             </div>
           )) : <p className="share-public-empty">还没有外部成员通过分享链接获得访问。</p>}
         </section>
-        <small>空间成员权限保持不变；站外用户通过分享链接只能访问被分享的这一篇文档。本地地址仅能在这台电脑上打开。</small>
+        <small>空间成员权限保持不变；站外用户通过分享链接只能访问被分享的这一份{kindLabel}。本地地址仅能在这台电脑上打开。</small>
         <a href="/">前往首页管理团队</a>
       </section>
     </div>

@@ -6,9 +6,13 @@ export type StoredObject = {
   size: number;
 };
 
+export type ObjectStoreGetOptions = {
+  range?: { offset: number; length: number };
+};
+
 export type ObjectStore = {
   put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string | Blob, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
-  get(key: string): Promise<StoredObject | null>;
+  get(key: string, options?: ObjectStoreGetOptions): Promise<StoredObject | null>;
   delete(keys: string | string[]): Promise<void>;
 };
 
@@ -26,16 +30,23 @@ export function createKvObjectStore(kv: KVNamespace): ObjectStore {
       const data = await toArrayBuffer(value);
       await kv.put(key, data, { metadata: { contentType: options?.httpMetadata?.contentType || "application/octet-stream" } });
     },
-    async get(key) {
+    async get(key, options) {
       const result = await kv.getWithMetadata(key, "arrayBuffer");
       if (!result.value) return null;
-      const data = result.value;
+      const full = result.value;
       const metadata = result.metadata as { contentType?: string } | null;
+      const range = options?.range;
+      const data = range
+        ? full.slice(
+            Math.max(0, range.offset),
+            Math.min(full.byteLength, Math.max(0, range.offset) + Math.max(0, range.length)),
+          )
+        : full;
       return {
         body: new Response(data).body,
         arrayBuffer: async () => data,
         httpMetadata: { contentType: metadata?.contentType || "application/octet-stream" },
-        size: data.byteLength,
+        size: full.byteLength,
       };
     },
     async delete(keys) {

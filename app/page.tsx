@@ -291,6 +291,8 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
       null
     ),
     [drag, setDrag] = useState(false),
+    [dragIds, setDragIds] = useState<string[]>([]),
+    [dropTarget, setDropTarget] = useState<string | null>(null),
     [menu, setMenu] = useState<string | null>(null),
     [selected, setSelected] = useState<string[]>([]),
     [mobile, setMobile] = useState(false),
@@ -1187,6 +1189,15 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
         )}
         {canEdit && (
           <>
+            {!f.trashed && (
+              <button
+                role="menuitem"
+                onClick={() => setDialog({ kind: "move", ids: [f.id] })}
+              >
+                <FolderOpen size={15} />
+                移动到文件夹
+              </button>
+            )}
             <button
               role="menuitem"
               onClick={() => {
@@ -1217,8 +1228,88 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
     );
   }
 
+  const INTERNAL_DRAG_MIME = "application/x-yunhe-move";
   function hasFiles(e: React.DragEvent) {
-    return e.dataTransfer.types.includes("Files");
+    return (
+      !e.dataTransfer.types.includes(INTERNAL_DRAG_MIME) &&
+      e.dataTransfer.types.includes("Files")
+    );
+  }
+  function isDescendantFolder(
+    targetFolderId: string | null,
+    ancestorId: string
+  ): boolean {
+    if (!targetFolderId || !data) return false;
+    let cursor: string | null = targetFolderId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      if (cursor === ancestorId) return true;
+      seen.add(cursor);
+      const found = data.files.find((item) => item.id === cursor);
+      cursor = found?.parentId || null;
+    }
+    return false;
+  }
+  function canAcceptInternalDrop(targetFolderId: string | null, ids: string[]) {
+    if (!canEdit || busy || !ids.length) return false;
+    if (targetFolderId !== null && ids.includes(targetFolderId)) return false;
+    for (const id of ids) {
+      const item = data?.files.find((entry) => entry.id === id);
+      if (item?.kind === "folder" && isDescendantFolder(targetFolderId, id)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function startItemDrag(e: React.DragEvent, f: FileItem) {
+    if (!canEdit || f.trashed || busy) return;
+    const ids = selected.includes(f.id) ? [...selected] : [f.id];
+    e.dataTransfer.setData(INTERNAL_DRAG_MIME, JSON.stringify(ids));
+    e.dataTransfer.effectAllowed = "move";
+    setDragIds(ids);
+    setMenu(null);
+  }
+  function endItemDrag() {
+    setDragIds([]);
+    setDropTarget(null);
+  }
+  function folderDragOver(
+    e: React.DragEvent,
+    targetFolderId: string | null,
+    targetKey: string
+  ) {
+    if (!e.dataTransfer.types.includes(INTERNAL_DRAG_MIME)) return;
+    if (!canAcceptInternalDrop(targetFolderId, dragIds)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    if (dropTarget !== targetKey) setDropTarget(targetKey);
+  }
+  function folderDragLeave(e: React.DragEvent, targetKey: string) {
+    if (
+      dropTarget === targetKey &&
+      !e.currentTarget.contains(e.relatedTarget as Node | null)
+    ) {
+      setDropTarget(null);
+    }
+  }
+  function folderDrop(e: React.DragEvent, targetFolderId: string | null) {
+    if (!e.dataTransfer.types.includes(INTERNAL_DRAG_MIME)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    let ids = dragIds;
+    try {
+      const parsed = JSON.parse(e.dataTransfer.getData(INTERNAL_DRAG_MIME));
+      if (Array.isArray(parsed)) {
+        ids = parsed.filter((v): v is string => typeof v === "string");
+      }
+    } catch {
+      // fallback to state
+    }
+    setDragIds([]);
+    setDropTarget(null);
+    if (!canAcceptInternalDrop(targetFolderId, ids)) return;
+    void moveSelected(targetFolderId, ids);
   }
   function dragEnter(e: React.DragEvent) {
     if (!hasFiles(e) || !(canEdit || auth)) return;
@@ -2015,11 +2106,27 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
               </div>
               {parent && (
                 <div className="folder-breadcrumb">
-                  <button onClick={() => setParent(null)}>全部文件</button>
+                  <button
+                    className={dropTarget === "__root__" ? "is-drop-target" : ""}
+                    onClick={() => setParent(null)}
+                    onDragOver={(e) => folderDragOver(e, null, "__root__")}
+                    onDragLeave={(e) => folderDragLeave(e, "__root__")}
+                    onDrop={(e) => folderDrop(e, null)}
+                  >
+                    全部文件
+                  </button>
                   {crumbs.map((f) => (
                     <span key={f.id}>
                       <ChevronRight size={13} />
-                      <button onClick={() => setParent(f.id)}>{f.name}</button>
+                      <button
+                        className={dropTarget === f.id ? "is-drop-target" : ""}
+                        onClick={() => setParent(f.id)}
+                        onDragOver={(e) => folderDragOver(e, f.id, f.id)}
+                        onDragLeave={(e) => folderDragLeave(e, f.id)}
+                        onDrop={(e) => folderDrop(e, f.id)}
+                      >
+                        {f.name}
+                      </button>
                     </span>
                   ))}
                 </div>
@@ -2030,11 +2137,29 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                     <h2>
                       文件夹 <span>{folders.length}</span>
                     </h2>
-                    <span>一起整理，有条不紊</span>
+                    <span>
+                      {dragIds.length
+                        ? `拖到目标文件夹即可移动（${dragIds.length} 项）`
+                        : "一起整理，有条不紊"}
+                    </span>
                   </div>
                   <div className="folder-grid">
                     {folders.map((f, i) => (
-                      <div className={"folder-card tone-" + (i % 3)} key={f.id}>
+                      <div
+                        className={
+                          "folder-card tone-" +
+                          (i % 3) +
+                          (dragIds.includes(f.id) ? " is-dragging-item" : "") +
+                          (dropTarget === f.id ? " is-drop-target" : "")
+                        }
+                        key={f.id}
+                        draggable={canEdit && !f.trashed}
+                        onDragStart={(e) => startItemDrag(e, f)}
+                        onDragEnd={endItemDrag}
+                        onDragOver={(e) => folderDragOver(e, f.id, f.id)}
+                        onDragLeave={(e) => folderDragLeave(e, f.id)}
+                        onDrop={(e) => folderDrop(e, f.id)}
+                      >
                         <button className="folder-main" onClick={() => open(f)}>
                           <div className="folder-card-icon">
                             <Folder
@@ -2225,8 +2350,12 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                         {files.map((f) => (
                           <tr
                             key={f.id}
+                            draggable={canEdit && !f.trashed}
+                            onDragStart={(e) => startItemDrag(e, f)}
+                            onDragEnd={endItemDrag}
                             className={
-                              selected.includes(f.id) ? "row-selected" : ""
+                              (selected.includes(f.id) ? "row-selected" : "") +
+                              (dragIds.includes(f.id) ? " is-dragging-item" : "")
                             }
                           >
                             <td className="checkbox-cell">
@@ -2338,7 +2467,16 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                 ) : (
                   <div className="file-grid">
                     {files.map((f) => (
-                      <div className="file-card" key={f.id}>
+                      <div
+                        className={
+                          "file-card" +
+                          (dragIds.includes(f.id) ? " is-dragging-item" : "")
+                        }
+                        key={f.id}
+                        draggable={canEdit && !f.trashed}
+                        onDragStart={(e) => startItemDrag(e, f)}
+                        onDragEnd={endItemDrag}
+                      >
                         <button
                           className="file-card-main"
                           onClick={() => open(f)}

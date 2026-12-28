@@ -4,7 +4,8 @@
   padding:24px;background:rgba(15,23,42,.64);backdrop-filter:blur(6px);
   overscroll-behavior:contain;animation:filePreviewFade .16s ease-out;
 }
-.file-preview-layer.mode-image{
+.file-preview-layer.mode-image,
+.file-preview-layer.mode-video{
   z-index:360;padding:0;background:rgba(11,15,23,.96);backdrop-filter:blur(12px);
 }
 .file-preview-dialog{
@@ -13,17 +14,21 @@
   box-shadow:0 28px 90px rgba(15,23,42,.34);overscroll-behavior:contain;
   animation:filePreviewRise .18s ease-out;
 }
-.file-preview-dialog.mode-image{
+.file-preview-dialog.mode-audio{width:min(560px,100%)}
+.file-preview-dialog.mode-image,
+.file-preview-dialog.mode-video{
   width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;
   background:transparent;box-shadow:none;animation:filePreviewFade .16s ease-out;
 }
-.file-preview-dialog.mode-image:fullscreen{background:#0c1018}
+.file-preview-dialog.mode-image:fullscreen,
+.file-preview-dialog.mode-video:fullscreen{background:#0c1018}
 
 .file-preview-head{
   display:flex;align-items:center;gap:12px;flex:none;min-width:0;
   padding:13px 18px;border-bottom:1px solid #e9edf3;background:#fff;
 }
-.file-preview-head.mode-image{
+.file-preview-head.mode-image,
+.file-preview-head.mode-video{
   position:relative;z-index:4;padding:12px 20px;
   border-bottom:1px solid rgba(255,255,255,.08);
   background:rgba(15,20,30,.92);
@@ -34,6 +39,8 @@
   background:#f1f4ee;color:#787f8c;
 }
 .file-preview-type.image{background:rgba(59,130,246,.2);color:#93c5fd}
+.file-preview-type.video{background:rgba(168,85,247,.22);color:#d8b4fe}
+.file-preview-type.audio{background:#eef4ff;color:#2f6fed}
 .file-preview-type.text{background:#f0f2f7;color:#3370ff}
 .file-preview-type.pdf{background:#fff3e9;color:#c1814f}
 .file-preview-type.unsupported{background:#f2f4f1;color:#878d99}
@@ -46,8 +53,10 @@
   margin:3px 0 0;overflow:hidden;font-size:11.5px;line-height:1.45;
   color:#7e8795;white-space:nowrap;text-overflow:ellipsis;
 }
-.file-preview-head.mode-image .file-preview-title h2{color:#f5f7fb}
-.file-preview-head.mode-image .file-preview-title p{color:rgba(226,232,240,.72)}
+.file-preview-head.mode-image .file-preview-title h2,
+.file-preview-head.mode-video .file-preview-title h2{color:#f5f7fb}
+.file-preview-head.mode-image .file-preview-title p,
+.file-preview-head.mode-video .file-preview-title p{color:rgba(226,232,240,.72)}
 
 .file-preview-actions{display:flex;align-items:center;gap:8px;flex:none}
 .file-preview-download{height:34px;padding:0 12px;font-size:12px}
@@ -66,9 +75,13 @@
 }
 .file-preview-close:hover,.file-preview-head-btn:hover{background:#f0f3f7;color:#272c34}
 .file-preview-head.mode-image .file-preview-close,
-.file-preview-head.mode-image .file-preview-head-btn{color:rgba(241,245,249,.86)}
+.file-preview-head.mode-image .file-preview-head-btn,
+.file-preview-head.mode-video .file-preview-close,
+.file-preview-head.mode-video .file-preview-head-btn{color:rgba(241,245,249,.86)}
 .file-preview-head.mode-image .file-preview-close:hover,
-.file-preview-head.mode-image .file-preview-head-btn:hover{
+.file-preview-head.mode-image .file-preview-head-btn:hover,
+.file-preview-head.mode-video .file-preview-close:hover,
+.file-preview-head.mode-video .file-preview-head-btn:hover{
   background:rgba(255,255,255,.14);color:#fff;
 }
 .file-preview-close:focus-visible,
@@ -89,6 +102,42 @@
 }
 .file-preview-body.mode-image.can-pan{cursor:grab}
 .file-preview-body.mode-image.is-dragging{cursor:grabbing}
+.file-preview-body.mode-video{
+  position:relative;align-items:center;justify-content:center;
+  overflow:hidden;padding:18px 28px 78px;background:transparent;
+}
+.file-preview-body.mode-audio{
+  align-items:center;justify-content:center;padding:28px 24px 32px;background:#f7f9fc;
+}
+.file-preview-video{
+  display:block;max-width:100%;max-height:calc(100dvh - 156px);width:auto;height:auto;
+  border-radius:6px;background:#000;box-shadow:0 20px 64px rgba(0,0,0,.55);outline:none;
+}
+.file-preview-rate-dock{gap:4px}
+.file-preview-rate-label{padding:0 6px 0 4px;font-size:11.5px;color:rgba(226,232,240,.72)}
+.file-preview-rate-dock button.active{background:#2f6fed;color:#fff;font-weight:600}
+.file-preview-audio-card{
+  width:100%;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;
+}
+.file-preview-audio-art{
+  width:92px;height:92px;display:grid;place-items:center;border-radius:24px;margin-bottom:6px;
+  background:linear-gradient(135deg,#e8f0ff 0%,#dce9ff 100%);color:#2f6fed;
+  box-shadow:0 10px 26px rgba(47,111,237,.16);
+}
+.file-preview-audio-name{
+  font-size:15.5px;font-weight:600;color:#1f252e;max-width:100%;overflow-wrap:anywhere;
+}
+.file-preview-audio-meta{margin:0 0 8px;font-size:12px;color:#7e8795}
+.file-preview-audio{width:100%;max-width:460px;height:42px}
+.file-preview-audio-rates{
+  display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:10px;
+}
+.file-preview-audio-rates>span{font-size:11.5px;color:#7e8795;margin-right:2px}
+.file-preview-audio-rates button{
+  height:26px;padding:0 9px;border-radius:999px;border:1px solid #dbe2ec;
+  background:#fff;color:#4f5a69;font-size:11.5px;font-weight:500;
+}
+.file-preview-audio-rates button.active{border-color:#2f6fed;background:#eaf1ff;color:#245bdb;font-weight:600}
 .file-preview-body.mode-pdf{padding:0;overflow:hidden;background:#e7eae6}
 .file-preview-body.mode-text{padding:0;overflow:hidden;background:#fbfcf9}
 .file-preview-body.mode-unsupported{align-items:center;justify-content:center;background:#f7f9fb}
@@ -144,8 +193,10 @@
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
   margin:auto;padding:44px 24px;text-align:center;font-size:12.5px;line-height:1.75;color:#7b818e;
 }
-.file-preview-body.mode-image .file-preview-state{color:rgba(226,232,240,.84)}
-.file-preview-body.mode-image .file-preview-state strong{color:#fff}
+.file-preview-body.mode-image .file-preview-state,
+.file-preview-body.mode-video .file-preview-state{color:rgba(226,232,240,.84)}
+.file-preview-body.mode-image .file-preview-state strong,
+.file-preview-body.mode-video .file-preview-state strong{color:#fff}
 .file-preview-state strong{font-size:15px;font-weight:600;color:#43474f}
 .file-preview-state > span{max-width:520px}
 .file-preview-state > svg{color:#999ea8}

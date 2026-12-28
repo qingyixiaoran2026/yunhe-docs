@@ -1,3 +1,22 @@
+/* 基础弹窗壳层：使 SharePanel 在文档、表格与四类在线内容中独立渲染 */
+.doc-modal-overlay{position:fixed;inset:0;background:#1f232945;z-index:50;display:grid;place-items:center;padding:20px}
+.doc-share-modal{background:#fff;border-radius:12px;box-shadow:0 20px 70px #1f23292b;width:470px;max-width:100%;padding:25px;color:#353d4a;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif}
+.doc-share-modal header{display:flex;justify-content:space-between;align-items:center}
+.doc-share-modal h2{margin:0;font-size:19px;font-weight:600;color:#245bdb}
+.doc-share-modal header button{color:#959aa4;background:transparent;border:0;cursor:pointer;display:grid;place-items:center}
+.share-file{display:flex;gap:12px;align-items:center;padding:23px 0;color:#7299be}
+.share-file strong{font-size:14px;color:#565b64;font-weight:500;overflow-wrap:anywhere}
+.doc-share-modal>p{display:flex;align-items:center;gap:8px;color:#868c98;font-size:12px;margin:0;padding:12px 0;border-top:1px solid #eaf0ec}
+.share-link{display:flex;gap:8px;margin:8px 0 16px}
+.share-link input{width:0;flex:1;border:1px solid #dde2ec;background:#f8fbf9;border-radius:5px;padding:9px;font-size:11px;color:#8d939e}
+.share-link button{display:flex;align-items:center;gap:4px;background:#3370ff;color:#fff;border:0;padding:0 12px;border-radius:5px;font-size:12px;cursor:pointer}
+.doc-share-modal>small{display:block;color:#9da2ac;font-size:11px;line-height:1.9}
+.doc-share-modal>a{display:flex;align-items:center;gap:8px;font-size:11px;color:#2869f6;margin-top:18px;text-decoration:none}
+.doc-share-modal button{cursor:pointer}
+.doc-share-modal button:disabled{cursor:default;opacity:.5}
+.share-panel .spin{animation:share-panel-spin 1s linear infinite}
+@keyframes share-panel-spin{to{transform:rotate(360deg)}}
+
 .share-panel{width:min(560px,100%);max-height:calc(100dvh - 40px);overflow:auto;display:flex;flex-direction:column;gap:0}
 .share-panel .share-link{margin:8px 0 18px}
 .share-members{border-top:1px solid #eaf0ec;padding-top:14px;margin-top:2px;display:flex;flex-direction:column;gap:9px}

@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   FileArchive,
+  FileAudio,
   FileImage,
   FileText,
+  FileVideo,
   LoaderCircle,
   Maximize2,
   Minimize2,
@@ -29,11 +31,16 @@ export type PreviewTarget = {
   version?: number;
 };
 
-type PreviewMode = "image" | "pdf" | "text" | "unsupported";
+type PreviewMode = "image" | "video" | "audio" | "pdf" | "text" | "unsupported";
 
 const IMAGE_EXTENSIONS = new Set([
   "png", "jpg", "jpeg", "webp", "gif", "svg", "avif", "bmp", "ico",
 ]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "ogv", "mov", "m4v"]);
+const AUDIO_EXTENSIONS = new Set([
+  "mp3", "wav", "ogg", "m4a", "aac", "flac", "opus", "weba",
+]);
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 const TEXT_EXTENSIONS = new Set([
   "md", "markdown", "mdx", "txt", "text", "csv", "tsv", "json", "jsonl", "geojson", "log",
   "js", "mjs", "cjs", "jsx", "ts", "tsx", "css", "scss", "sass", "less", "html", "htm", "xml",
@@ -64,6 +71,8 @@ export function previewModeFor(file: Pick<PreviewTarget, "name" | "mime">): Prev
   const mime = (file.mime || "").toLowerCase();
   const ext = fileExtension(file.name);
   if (mime.startsWith("image/") || IMAGE_EXTENSIONS.has(ext)) return "image";
+  if (mime.startsWith("video/") || VIDEO_EXTENSIONS.has(ext)) return "video";
+  if (mime.startsWith("audio/") || AUDIO_EXTENSIONS.has(ext)) return "audio";
   if (mime === "application/pdf" || ext === "pdf") return "pdf";
   if (mime.startsWith("text/") || TEXT_MIME_EXTRA.has(mime) || TEXT_EXTENSIONS.has(ext)) return "text";
   return "unsupported";
@@ -71,10 +80,23 @@ export function previewModeFor(file: Pick<PreviewTarget, "name" | "mime">): Prev
 
 const MODE_LABEL: Record<PreviewMode, string> = {
   image: "图片预览",
+  video: "视频播放",
+  audio: "音频播放",
   pdf: "PDF 预览",
   text: "文本预览",
   unsupported: "暂不支持预览",
 };
+
+function formatDuration(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const mm = String(mins).padStart(hours > 0 ? 2 : 1, "0");
+  const ss = String(secs).padStart(2, "0");
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
 
 function formatBytes(value: number) {
   if (!value) return "0 B";
@@ -97,6 +119,8 @@ function formatTime(value?: string) {
 
 function TypeIcon({ mode }: { mode: PreviewMode }) {
   if (mode === "image") return <FileImage size={20} />;
+  if (mode === "video") return <FileVideo size={20} />;
+  if (mode === "audio") return <FileAudio size={20} />;
   if (mode === "text") return <FileText size={20} />;
   return <FileArchive size={20} />;
 }
@@ -140,25 +164,29 @@ function FilePreviewModal({
   onRetry: () => void;
 }) {
   const mode: PreviewMode = previewModeFor(file);
+  const isDirectStream = mode === "video" || mode === "audio";
   const [status, setStatus] = useState<"loading" | "ready" | "error" | "unsupported">(() =>
-    mode === "unsupported" ? "unsupported" : "loading",
+    mode === "unsupported" ? "unsupported" : isDirectStream ? "ready" : "loading",
   );
   const [message, setMessage] = useState("");
   const [text, setText] = useState("");
   const [objectUrl, setObjectUrl] = useState("");
   const [truncated, setTruncated] = useState(false);
 
-  // 图片查看器交互状态
+  // 图片与音视频查看器交互状态
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+  const [mediaDuration, setMediaDuration] = useState<number>(0);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const mediaRef = useRef<HTMLMediaElement | null>(null);
   const dragRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -300,9 +328,34 @@ function FilePreviewModal({
   }, [mode, status, stepZoom]);
 
   const downloadHref = "/api/files/" + file.id;
+  const mediaStreamUrl = "/api/files/" + file.id + "?inline=1";
+
+  const applyPlaybackRate = useCallback((rate: number) => {
+    setPlaybackRate(rate);
+    if (mediaRef.current) mediaRef.current.playbackRate = rate;
+  }, []);
+
+  // 视频/音频空格键播放与暂停
+  useEffect(() => {
+    if (mode !== "video" && mode !== "audio") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "BUTTON" || target.tagName === "A" || target.tagName === "INPUT" || target.tagName === "VIDEO" || target.tagName === "AUDIO")) {
+        return;
+      }
+      const el = mediaRef.current;
+      if (!el) return;
+      event.preventDefault();
+      if (el.paused) void el.play().catch(() => {});
+      else el.pause();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mode]);
 
   useEffect(() => {
-    if (mode === "unsupported") return;
+    if (mode === "unsupported" || isDirectStream) return;
     let cancelled = false;
     let createdUrl = "";
     const controller = new AbortController();
@@ -356,7 +409,7 @@ function FilePreviewModal({
       controller.abort();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [file.id, file.mime, mode]);
+  }, [file.id, file.mime, mode, isDirectStream]);
 
   const canPan = mode === "image" && zoom > 1.01;
 
@@ -398,14 +451,18 @@ function FilePreviewModal({
   };
 
   const metaParts: string[] = [];
-  if (mode === "image" && naturalSize) {
+  if ((mode === "image" || mode === "video") && naturalSize) {
     metaParts.push(`${naturalSize.width} × ${naturalSize.height}`);
   } else {
     metaParts.push(MODE_LABEL[mode]);
   }
+  if ((mode === "video" || mode === "audio") && mediaDuration > 0) {
+    metaParts.push(formatDuration(mediaDuration));
+  }
   metaParts.push(formatBytes(file.size));
   if (file.updatedAt) metaParts.push(formatTime(file.updatedAt));
   if (hasSiblings) metaParts.push(`${currentIndex + 1} / ${imageList.length}`);
+  const darkChrome = mode === "image" || mode === "video";
 
   return (
     <div
@@ -432,7 +489,7 @@ function FilePreviewModal({
             <p>{metaParts.join(" · ")}</p>
           </div>
           <div className="file-preview-actions">
-            {mode === "image" && (
+            {darkChrome && (
               <button
                 type="button"
                 className="icon-button file-preview-head-btn"
@@ -445,7 +502,7 @@ function FilePreviewModal({
             )}
             <a
               className={
-                mode === "image"
+                darkChrome
                   ? "file-preview-download-dark"
                   : "button secondary file-preview-download"
               }
@@ -631,6 +688,94 @@ function FilePreviewModal({
                 </button>
               </div>
             </>
+          )}
+
+          {status === "ready" && mode === "video" && (
+            <>
+              <video
+                ref={(node) => {
+                  mediaRef.current = node;
+                }}
+                className="file-preview-video"
+                src={mediaStreamUrl}
+                controls
+                playsInline
+                preload="metadata"
+                onLoadedMetadata={(event) => {
+                  const el = event.currentTarget;
+                  el.playbackRate = playbackRate;
+                  if (el.videoWidth > 0 && el.videoHeight > 0) {
+                    setNaturalSize({ width: el.videoWidth, height: el.videoHeight });
+                  }
+                  if (Number.isFinite(el.duration) && el.duration > 0) {
+                    setMediaDuration(el.duration);
+                  }
+                }}
+                onError={() => {
+                  setMessage("当前浏览器不支持此视频编码，请下载后使用本地播放器打开。");
+                  setStatus("error");
+                }}
+              />
+              <div className="file-preview-dock file-preview-rate-dock" role="toolbar" aria-label="视频倍速控制">
+                <span className="file-preview-rate-label">倍速</span>
+                {PLAYBACK_RATES.map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    className={playbackRate === rate ? "active" : ""}
+                    onClick={() => applyPlaybackRate(rate)}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {status === "ready" && mode === "audio" && (
+            <div className="file-preview-audio-card">
+              <div className="file-preview-audio-art" aria-hidden="true">
+                <FileAudio size={44} strokeWidth={1.6} />
+              </div>
+              <strong className="file-preview-audio-name">{file.name}</strong>
+              <p className="file-preview-audio-meta">
+                {mediaDuration > 0 ? formatDuration(mediaDuration) + " · " : ""}
+                {formatBytes(file.size)}
+              </p>
+              <audio
+                ref={(node) => {
+                  mediaRef.current = node;
+                }}
+                className="file-preview-audio"
+                src={mediaStreamUrl}
+                controls
+                preload="metadata"
+                onLoadedMetadata={(event) => {
+                  const el = event.currentTarget;
+                  el.playbackRate = playbackRate;
+                  if (Number.isFinite(el.duration) && el.duration > 0) {
+                    setMediaDuration(el.duration);
+                  }
+                }}
+                onError={() => {
+                  setMessage("当前浏览器不支持此音频编码，请下载后播放。");
+                  setStatus("error");
+                }}
+              />
+              <div className="file-preview-audio-rates" role="toolbar" aria-label="音频倍速控制">
+                <span>播放速度</span>
+                {PLAYBACK_RATES.map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    className={playbackRate === rate ? "active" : ""}
+                    onClick={() => applyPlaybackRate(rate)}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           {status === "ready" && mode === "pdf" && (

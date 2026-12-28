@@ -26,6 +26,7 @@ import {
   Code,
   Code2,
   Columns3,
+  Copy,
   Download,
   FileText,
   Heading,
@@ -72,6 +73,57 @@ import ImageExtension from "@tiptap/extension-image";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { common, createLowlight } from "lowlight";
 const lowlight = createLowlight(common);
+
+const CODE_LANGUAGES: Array<{ value: string; label: string }> = [
+  { value: "", label: "自动检测" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "python", label: "Python" },
+  { value: "java", label: "Java" },
+  { value: "go", label: "Go" },
+  { value: "rust", label: "Rust" },
+  { value: "c", label: "C" },
+  { value: "cpp", label: "C++" },
+  { value: "csharp", label: "C#" },
+  { value: "sql", label: "SQL" },
+  { value: "json", label: "JSON" },
+  { value: "xml", label: "HTML / XML" },
+  { value: "css", label: "CSS" },
+  { value: "scss", label: "SCSS" },
+  { value: "bash", label: "Bash / Shell" },
+  { value: "yaml", label: "YAML" },
+  { value: "markdown", label: "Markdown" },
+  { value: "php", label: "PHP" },
+  { value: "ruby", label: "Ruby" },
+  { value: "swift", label: "Swift" },
+  { value: "kotlin", label: "Kotlin" },
+  { value: "diff", label: "Diff" },
+  { value: "plaintext", label: "纯文本" },
+];
+
+type SlashCommand = {
+  id: string;
+  label: string;
+  hint: string;
+  keywords: string;
+  badge: string;
+};
+
+const SLASH_COMMANDS: SlashCommand[] = [
+  { id: "h1", label: "一级标题", hint: "大号章节标题", keywords: "h1 heading 标题 一级", badge: "H1" },
+  { id: "h2", label: "二级标题", hint: "中号小节标题", keywords: "h2 heading 标题 二级", badge: "H2" },
+  { id: "h3", label: "三级标题", hint: "三级子标题", keywords: "h3 heading 标题 三级", badge: "H3" },
+  { id: "bullet", label: "无序列表", hint: "项目符号列表", keywords: "ul bullet list 无序 列表", badge: "•" },
+  { id: "ordered", label: "有序列表", hint: "数字编号列表", keywords: "ol ordered list 有序 编号 列表", badge: "1." },
+  { id: "todo", label: "任务清单", hint: "可勾选的待办事项", keywords: "todo task check 待办 清单 任务", badge: "☑" },
+  { id: "code", label: "代码块", hint: "支持多语言语法高亮", keywords: "code codeblock 代码 代码块", badge: "</>" },
+  { id: "quote", label: "引用块", hint: "引用一段说明文字", keywords: "quote blockquote 引用", badge: "“”" },
+  { id: "callout", label: "提示框", hint: "突出显示重点提示", keywords: "callout tip note 提示 重点", badge: "!" },
+  { id: "table", label: "插入表格", hint: "3 × 3 含表头表格", keywords: "table 表格", badge: "⊞" },
+  { id: "hr", label: "分割线", hint: "水平分隔章节内容", keywords: "hr divider line 分割线", badge: "—" },
+  { id: "image", label: "插入图片", hint: "上传本地图片到正文", keywords: "image img photo 图片", badge: "图" },
+  { id: "date", label: "当前日期", hint: "插入今天的中文日期", keywords: "date today 日期 今天", badge: "日" },
+];
 
 // 在图片节点上记录宽度与对齐方式，协作同步和导出都会保留这些属性。
 const DocumentImage = ImageExtension.extend({
@@ -411,6 +463,28 @@ function DocumentView({
   } | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false),
     [replaceImage, setReplaceImage] = useState(false);
+  const [slashMenu, setSlashMenu] = useState<{
+    from: number;
+    to: number;
+    query: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [bubbleBar, setBubbleBar] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const [codeBar, setCodeBar] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const slashMenuRef = useRef<{
+    menu: typeof slashMenu;
+    items: SlashCommand[];
+    index: number;
+    run: (cmd: SlashCommand) => void;
+  }>({ menu: null, items: [], index: 0, run: () => {} });
   const editor = useEditor({
     immediatelyRender: false,
     editable: false,
@@ -434,7 +508,7 @@ function DocumentView({
       TaskList,
       TaskItem.configure({ nested: true }),
       Collaboration.configure({ document: engine.doc, field: "default" }),
-      Placeholder.configure({ placeholder: "开始输入正文…" }),
+      Placeholder.configure({ placeholder: "开始输入正文，输入 / 快捷插入内容…" }),
       CommentHighlights.configure({
         onCommentClick: (commentId) => {
           setCommentOpen(true);
@@ -448,6 +522,39 @@ function DocumentView({
         role: "textbox",
         "aria-label": "文档正文",
         "aria-multiline": "true",
+      },
+      handleKeyDown: (_view, event) => {
+        const current = slashMenuRef.current;
+        if (!current.menu || event.isComposing) return false;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setSlashMenu(null);
+          return true;
+        }
+        if (event.key === "ArrowDown" && current.items.length) {
+          event.preventDefault();
+          setSlashIndex((idx) => (idx + 1) % current.items.length);
+          return true;
+        }
+        if (event.key === "ArrowUp" && current.items.length) {
+          event.preventDefault();
+          setSlashIndex(
+            (idx) => (idx - 1 + current.items.length) % current.items.length
+          );
+          return true;
+        }
+        if (
+          (event.key === "Enter" || event.key === "Tab") &&
+          current.items.length
+        ) {
+          event.preventDefault();
+          const chosen =
+            current.items[current.index % current.items.length] ||
+            current.items[0];
+          if (chosen) current.run(chosen);
+          return true;
+        }
+        return false;
       },
       handlePaste: (_view, event) => {
         const clipboard = event.clipboardData;
@@ -532,6 +639,7 @@ function DocumentView({
       ordered: editor?.isActive("orderedList"),
       quote: editor?.isActive("blockquote"),
       code: editor?.isActive("codeBlock"),
+      codeLanguage: String(editor?.getAttributes("codeBlock").language || ""),
       inlineCode: editor?.isActive("code"),
       taskList: editor?.isActive("taskList"),
       heading: editor?.isActive("heading", { level: 1 })
@@ -569,6 +677,230 @@ function DocumentView({
     }),
   });
   const canEdit = sync.ready && sync.role !== "viewer";
+  const slashItems = slashMenu
+    ? SLASH_COMMANDS.filter((item) => {
+        const q = slashMenu.query.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          item.label.toLowerCase().includes(q) ||
+          item.hint.toLowerCase().includes(q) ||
+          item.keywords.toLowerCase().includes(q)
+        );
+      })
+    : [];
+
+  const runSlashCommand = useCallback(
+    (cmd: SlashCommand) => {
+      if (!editor || !slashMenu) return;
+      const chain = editor
+        .chain()
+        .focus()
+        .deleteRange({ from: slashMenu.from, to: slashMenu.to });
+      switch (cmd.id) {
+        case "h1":
+          chain.toggleHeading({ level: 1 }).run();
+          break;
+        case "h2":
+          chain.toggleHeading({ level: 2 }).run();
+          break;
+        case "h3":
+          chain.toggleHeading({ level: 3 }).run();
+          break;
+        case "bullet":
+          chain.toggleBulletList().run();
+          break;
+        case "ordered":
+          chain.toggleOrderedList().run();
+          break;
+        case "todo":
+          chain.toggleTaskList().run();
+          break;
+        case "code":
+          chain.toggleCodeBlock().run();
+          break;
+        case "quote":
+          chain.toggleBlockquote().run();
+          break;
+        case "callout":
+          chain
+            .insertContent({
+              type: "blockquote",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "提示：" }],
+                },
+              ],
+            })
+            .run();
+          break;
+        case "table":
+          chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+          break;
+        case "hr":
+          chain.setHorizontalRule().run();
+          break;
+        case "image":
+          chain.run();
+          setReplaceImage(false);
+          imageInput.current?.click();
+          break;
+        case "date":
+          chain
+            .insertContent(
+              new Date().toLocaleDateString("zh-CN", {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              })
+            )
+            .run();
+          break;
+      }
+      setSlashMenu(null);
+      setSlashIndex(0);
+    },
+    [editor, slashMenu]
+  );
+
+  useEffect(() => {
+    slashMenuRef.current = {
+      menu: slashMenu,
+      items: slashItems,
+      index: slashIndex,
+      run: runSlashCommand,
+    };
+  });
+
+  // 同步斜杠命令菜单、选中浮动格式条与代码块语言浮条位置
+  useEffect(() => {
+    if (!editor) return;
+    const syncOverlays = () => {
+      if (!canEdit) {
+        setSlashMenu(null);
+        setBubbleBar(null);
+        setCodeBar(null);
+        return;
+      }
+      const { selection } = editor.state;
+      const { $from, from, to, empty } = selection;
+
+      // 1. 代码块语言选择浮条
+      if (editor.isActive("codeBlock")) {
+        setSlashMenu(null);
+        setBubbleBar(null);
+        try {
+          const domAtPos = editor.view.domAtPos(from);
+          const el =
+            domAtPos.node instanceof Element
+              ? domAtPos.node
+              : domAtPos.node.parentElement;
+          const pre = el?.closest("pre");
+          if (pre) {
+            const rect = pre.getBoundingClientRect();
+            if (rect.bottom > 146 && rect.top < window.innerHeight - 40) {
+              setCodeBar({
+                top: Math.max(150, rect.top + 8),
+                left: Math.min(window.innerWidth - 210, Math.max(16, rect.right - 196)),
+              });
+              return;
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+        setCodeBar(null);
+        return;
+      }
+      setCodeBar(null);
+
+      // 2. 斜杠命令菜单（仅段落空选区）
+      if (empty && $from.parent.type.name === "paragraph") {
+        const textBefore = $from.parent.textBetween(
+          0,
+          $from.parentOffset,
+          undefined,
+          "\ufffc"
+        );
+        const match = /(?:^|\s)\/([^\s/]{0,20})$/.exec(textBefore);
+        if (match) {
+          const slashQuery = match[1] || "";
+          const slashLen = slashQuery.length + 1;
+          const startPos = from - slashLen;
+          try {
+            const coords = editor.view.coordsAtPos(from);
+            const menuHeight = 320;
+            const openAbove =
+              coords.bottom + menuHeight > window.innerHeight - 36 &&
+              coords.top - menuHeight > 148;
+            setSlashMenu((prev) => {
+              if (prev?.query !== slashQuery) setSlashIndex(0);
+              return {
+                from: startPos,
+                to: from,
+                query: slashQuery,
+                top: openAbove
+                  ? Math.max(150, coords.top - menuHeight - 6)
+                  : coords.bottom + 6,
+                left: Math.min(
+                  window.innerWidth - 280,
+                  Math.max(16, coords.left)
+                ),
+              };
+            });
+            setBubbleBar(null);
+            return;
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      setSlashMenu(null);
+
+      // 3. 选中文字浮动格式条
+      if (!empty && !editor.isActive("image")) {
+        try {
+          const startCoords = editor.view.coordsAtPos(from);
+          const endCoords = editor.view.coordsAtPos(to);
+          const midX = (startCoords.left + endCoords.right) / 2;
+          const barWidth = 376;
+          const clampedLeft = Math.min(
+            window.innerWidth - barWidth / 2 - 14,
+            Math.max(barWidth / 2 + 14, midX)
+          );
+          const aboveTop = startCoords.top - 48;
+          const top = aboveTop < 148 ? endCoords.bottom + 8 : aboveTop;
+          setBubbleBar({ top, left: clampedLeft });
+          return;
+        } catch {
+          /* ignore */
+        }
+      }
+      setBubbleBar(null);
+    };
+
+    const onBlur = () => {
+      window.setTimeout(() => {
+        if (!editor.isFocused) {
+          setSlashMenu(null);
+          setBubbleBar(null);
+        }
+      }, 150);
+    };
+
+    editor.on("selectionUpdate", syncOverlays);
+    editor.on("update", syncOverlays);
+    editor.on("blur", onBlur);
+    window.addEventListener("scroll", syncOverlays, true);
+    window.addEventListener("resize", syncOverlays);
+    return () => {
+      editor.off("selectionUpdate", syncOverlays);
+      editor.off("update", syncOverlays);
+      editor.off("blur", onBlur);
+      window.removeEventListener("scroll", syncOverlays, true);
+      window.removeEventListener("resize", syncOverlays);
+    };
+  }, [editor, canEdit]);
   useEffect(() => {
     if (!fileMenuOpen) return;
     const close = () => setFileMenuOpen(false);
@@ -2009,6 +2341,189 @@ function DocumentView({
             <div style={{ visibility: sync.ready ? "visible" : "hidden" }}>
               <EditorContent editor={editor} />
             </div>
+            {canEdit && codeBar && format?.code && (
+              <div
+                className="doc-code-bar"
+                style={{ top: codeBar.top + "px", left: codeBar.left + "px" }}
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <select
+                  aria-label="代码块语言"
+                  value={format.codeLanguage || ""}
+                  onChange={(event) => {
+                    editor
+                      ?.chain()
+                      .focus()
+                      .updateAttributes("codeBlock", {
+                        language: event.target.value || null,
+                      })
+                      .run();
+                  }}
+                >
+                  {CODE_LANGUAGES.map((lang) => (
+                    <option key={lang.value || "auto"} value={lang.value}>
+                      {lang.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  title="复制当前代码块"
+                  aria-label="复制当前代码块"
+                  onClick={() => {
+                    const codeText =
+                      editor?.state.selection.$from.parent.textContent || "";
+                    if (!codeText) return;
+                    void navigator.clipboard
+                      ?.writeText(codeText)
+                      .then(() => setNotice("已复制代码块内容。"))
+                      .catch(() => setNotice("复制失败，请手动选中复制。"));
+                  }}
+                >
+                  <Copy size={13} />
+                  复制
+                </button>
+              </div>
+            )}
+            {canEdit && bubbleBar && !slashMenu && (
+              <div
+                className="doc-bubble-bar"
+                role="toolbar"
+                aria-label="快捷格式工具条"
+                style={{
+                  top: bubbleBar.top + "px",
+                  left: bubbleBar.left + "px",
+                }}
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                <button
+                  type="button"
+                  className={format?.bold ? "active" : ""}
+                  title="加粗（Ctrl+B）"
+                  onClick={() => editor?.chain().focus().toggleBold().run()}
+                >
+                  <Bold size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={format?.italic ? "active" : ""}
+                  title="斜体（Ctrl+I）"
+                  onClick={() => editor?.chain().focus().toggleItalic().run()}
+                >
+                  <Italic size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={format?.underline ? "active" : ""}
+                  title="下划线（Ctrl+U）"
+                  onClick={() =>
+                    editor?.chain().focus().toggleUnderline().run()
+                  }
+                >
+                  <Underline size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={format?.strike ? "active" : ""}
+                  title="删除线"
+                  onClick={() => editor?.chain().focus().toggleStrike().run()}
+                >
+                  <Strikethrough size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={format?.inlineCode ? "active" : ""}
+                  title="行内代码"
+                  onClick={() => editor?.chain().focus().toggleCode().run()}
+                >
+                  <Code2 size={15} />
+                </button>
+                <i />
+                <button
+                  type="button"
+                  className={format?.highlightColor ? "active" : ""}
+                  title="高亮标记"
+                  onClick={() =>
+                    editor
+                      ?.chain()
+                      .focus()
+                      .toggleHighlight({ color: "#fff09c" })
+                      .run()
+                  }
+                >
+                  <Highlighter size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={format?.link ? "active" : ""}
+                  title="插入或编辑链接（Ctrl+K）"
+                  onClick={() => setLinkOpen(true)}
+                >
+                  <Link2 size={15} />
+                </button>
+                <i />
+                <button
+                  type="button"
+                  className="bubble-text-btn"
+                  title="为选中文字添加批注"
+                  onClick={startInlineComment}
+                >
+                  <MessageSquare size={14} />
+                  批注
+                </button>
+                <button
+                  type="button"
+                  className="bubble-text-btn ai"
+                  title="AI 润色 / 翻译选中文字"
+                  onClick={() => setAiOpen(true)}
+                >
+                  <Sparkles size={14} />
+                  AI
+                </button>
+              </div>
+            )}
+            {canEdit && slashMenu && (
+              <div
+                className="doc-slash-menu"
+                role="listbox"
+                aria-label="快捷插块菜单"
+                style={{
+                  top: slashMenu.top + "px",
+                  left: slashMenu.left + "px",
+                }}
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                <div className="doc-slash-head">
+                  <span>快捷插入</span>
+                  <small>↑↓ 选择 · Enter 确认</small>
+                </div>
+                {slashItems.length ? (
+                  <div className="doc-slash-list">
+                    {slashItems.map((cmd, idx) => (
+                      <button
+                        type="button"
+                        key={cmd.id}
+                        role="option"
+                        aria-selected={idx === slashIndex % slashItems.length}
+                        className={
+                          idx === slashIndex % slashItems.length ? "active" : ""
+                        }
+                        onMouseEnter={() => setSlashIndex(idx)}
+                        onClick={() => runSlashCommand(cmd)}
+                      >
+                        <span className="doc-slash-badge">{cmd.badge}</span>
+                        <span className="doc-slash-meta">
+                          <strong>{cmd.label}</strong>
+                          <small>{cmd.hint}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="doc-slash-empty">没有匹配的插块命令</div>
+                )}
+              </div>
+            )}
             <RemoteCursors
               editor={editor}
               presence={sync.presence}

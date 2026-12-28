@@ -4,8 +4,57 @@ import { FILE_DELETE_CHILD_TABLES } from "@/app/server/file-cleanup";
 export const dynamic = "force-dynamic";
 const INLINE_MEDIA = new Set([
   "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif",
-  "video/mp4", "video/webm", "video/ogg",
+  "video/mp4", "video/webm", "video/ogg", "video/quicktime",
+  "audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/ogg",
+  "audio/webm", "audio/aac", "audio/flac", "audio/opus",
 ]);
+const SAFE_MEDIA_EXT_MIME: Record<string, string> = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  webm: "video/webm",
+  ogv: "video/ogg",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  flac: "audio/flac",
+  opus: "audio/opus",
+  weba: "audio/webm",
+};
+
+function resolveInlineMediaMime(file: { name: string; mime: string }): string | null {
+  const mime = (file.mime || "").toLowerCase();
+  if (INLINE_MEDIA.has(mime)) return mime;
+  const dot = file.name.lastIndexOf(".");
+  if (dot < 0) return null;
+  const ext = file.name.slice(dot + 1).toLowerCase();
+  return SAFE_MEDIA_EXT_MIME[ext] || null;
+}
+
+function parseByteRange(header: string, totalSize: number): { start: number; end: number } | "invalid" {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match || totalSize <= 0) return "invalid";
+  const [, startRaw, endRaw] = match;
+  if (!startRaw && !endRaw) return "invalid";
+  let start: number;
+  let end: number;
+  if (!startRaw) {
+    const suffix = Number.parseInt(endRaw, 10);
+    if (!Number.isFinite(suffix) || suffix <= 0) return "invalid";
+    start = Math.max(0, totalSize - suffix);
+    end = totalSize - 1;
+  } else {
+    start = Number.parseInt(startRaw, 10);
+    end = endRaw ? Math.min(totalSize - 1, Number.parseInt(endRaw, 10)) : totalSize - 1;
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalSize || end < start) {
+    return "invalid";
+  }
+  return { start, end };
+}
+
 export async function GET(request: Request, route: RouteParams) {
   return api(async () => {
     const { id } = await route.params;
@@ -17,16 +66,47 @@ export async function GET(request: Request, route: RouteParams) {
       return new Response(text, { headers: { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": "attachment; filename=document.txt; filename*=UTF-8''" + encodeURIComponent(file.name + ".txt").replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16)), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox" } });
     }
     if (file.kind !== "file" || !file.object_key) throw new HttpError(400, "请选择文件进行下载。");
-    const object = await ctx.bucket.get(file.object_key);
-    if (!object) throw new HttpError(404, "文件内容暂时不可用。");
     const searchParams = new URL(request.url).searchParams;
-    const inline = searchParams.get("inline") === "1" && INLINE_MEDIA.has(file.mime);
+    const inlineMime = searchParams.get("inline") === "1" ? resolveInlineMediaMime(file) : null;
     const previewOnly = searchParams.get("preview") === "1";
-    if (inline) {
+
+    if (inlineMime) {
+      const rangeHeader = request.headers.get("range");
+      if (rangeHeader && file.size > 0) {
+        const parsed = parseByteRange(rangeHeader, file.size);
+        if (parsed === "invalid") {
+          return new Response(null, {
+            status: 416,
+            headers: {
+              "Content-Range": `bytes */${file.size}`,
+              "Accept-Ranges": "bytes",
+            },
+          });
+        }
+        const length = parsed.end - parsed.start + 1;
+        const ranged = await ctx.bucket.get(file.object_key, { range: { offset: parsed.start, length } });
+        if (!ranged) throw new HttpError(404, "文件内容暂时不可用。");
+        return new Response(ranged.body, {
+          status: 206,
+          headers: {
+            "Content-Type": inlineMime,
+            "Content-Length": String(length),
+            "Content-Range": `bytes ${parsed.start}-${parsed.end}/${ranged.size || file.size}`,
+            "Accept-Ranges": "bytes",
+            "Content-Disposition": "inline",
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+          },
+        });
+      }
+      const object = await ctx.bucket.get(file.object_key);
+      if (!object) throw new HttpError(404, "文件内容暂时不可用。");
       return new Response(object.body, {
         headers: {
-          "Content-Type": file.mime,
+          "Content-Type": inlineMime,
           "Content-Length": String(object.size),
+          "Accept-Ranges": "bytes",
           "Content-Disposition": "inline",
           "Cache-Control": "private, max-age=300",
           "X-Content-Type-Options": "nosniff",
@@ -34,6 +114,9 @@ export async function GET(request: Request, route: RouteParams) {
         },
       });
     }
+
+    const object = await ctx.bucket.get(file.object_key);
+    if (!object) throw new HttpError(404, "文件内容暂时不可用。");
     if (!previewOnly) {
       await ctx.db.batch([activity(ctx, "下载了文件", file.name)]);
     }
