@@ -19,7 +19,9 @@ export async function GET(request: Request, route: RouteParams) {
     if (file.kind !== "file" || !file.object_key) throw new HttpError(400, "请选择文件进行下载。");
     const object = await ctx.bucket.get(file.object_key);
     if (!object) throw new HttpError(404, "文件内容暂时不可用。");
-    const inline = new URL(request.url).searchParams.get("inline") === "1" && INLINE_MEDIA.has(file.mime);
+    const searchParams = new URL(request.url).searchParams;
+    const inline = searchParams.get("inline") === "1" && INLINE_MEDIA.has(file.mime);
+    const previewOnly = searchParams.get("preview") === "1";
     if (inline) {
       return new Response(object.body, {
         headers: {
@@ -32,7 +34,9 @@ export async function GET(request: Request, route: RouteParams) {
         },
       });
     }
-    await ctx.db.batch([activity(ctx, "下载了文件", file.name)]);
+    if (!previewOnly) {
+      await ctx.db.batch([activity(ctx, "下载了文件", file.name)]);
+    }
     const asciiName = file.name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
     const unicodeName = encodeURIComponent(file.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
     return new Response(object.body, { headers: { "Content-Type": "application/octet-stream", "Content-Length": String(object.size), "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${unicodeName}`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox" } });

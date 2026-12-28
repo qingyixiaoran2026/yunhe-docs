@@ -1,9 +1,10 @@
-.ai-settings-page{min-height:100vh;background:#f3f5f4;color:#2f3237;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;padding:0 16px 48px}
-.ai-settings-head{max-width:640px;margin:0 auto;height:64px;display:flex;align-items:center;gap:9px;color:#3370ff}
+.ai-settings-page{min-height:100vh;min-block-size:100dvh;background:#f3f5f4;color:#2f3237;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;padding:0 48px 56px 28px}
+body.messenger-sidepanel .ai-settings-page{padding-inline-end:28px}
+.ai-settings-head{width:100%;max-width:none;margin:0;height:64px;display:flex;align-items:center;gap:9px;color:#3370ff}
 .ai-settings-head h1{font-size:16px;margin:0;font-weight:600;color:#245bdb}
 .ai-settings-back{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#606671;text-decoration:none}
 .ai-settings-back:hover{background:#e9ecf2}
-.ai-settings-card{max-width:640px;margin:8px auto 0;background:#fff;border:1px solid #e4e7f0;border-radius:14px;padding:24px 26px;box-shadow:0 10px 30px #1f23290d}
+.ai-settings-card{width:100%;max-width:none;margin:10px 0 0;background:#fff;border:1px solid #e4e7f0;border-radius:14px;padding:24px 28px;box-shadow:0 10px 30px #1f23290d}
 .ai-settings-desc{font-size:12.5px;line-height:1.85;color:#6d7380;margin:0 0 14px}
 .ai-settings-desc code{background:#f1f6f3;padding:1px 5px;border-radius:4px;font-size:11.5px}
 .ai-settings-note{display:flex;align-items:center;gap:7px;font-size:12px;color:#8a7a4a;background:#fdf8ec;border-radius:8px;padding:9px 11px;margin-bottom:14px}
@@ -12,7 +13,7 @@
 .ai-state.on{background:#edf0f7;color:#3370ff}
 .ai-state.off{background:#f2f4f6;color:#7c8a95}
 .ai-settings-state small{font-size:11px;color:#9a9fa9}
-.ai-settings-field{display:flex;flex-direction:column;gap:6px;margin-bottom:13px;font-size:12px;color:#565b65}
+.ai-settings-field{display:flex;flex-direction:column;gap:6px;margin-bottom:13px;font-size:12px;color:#565b65;max-width:760px}
 .ai-settings-field input{height:38px;border:1px solid #dee2ec;border-radius:8px;padding:0 11px;font-size:13px;color:#2f3237;background:#fbfdfc;outline:none}
 .ai-settings-field input:focus{border-color:#2869f6;background:#fff}
 .ai-settings-field input:disabled{background:#f4f6f5;color:#9298a3}
@@ -61,6 +62,7 @@
 .ai-usage-ok{color:#1f9d6b}
 .ai-usage-fail{color:#c1503a}
 .ai-usage-empty{font-size:12px;color:#969ba6;margin:6px 0}
+@media (max-width:760px){.ai-settings-page{padding:0 14px 44px}.ai-settings-card{padding:18px 16px}}
 @media (max-width:640px){.ai-usage-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ai-usage-grid{grid-template-columns:1fr}}
 .ai-settings-nav{margin-left:auto;display:flex;gap:14px}
 .ai-settings-nav a{font-size:12.5px;color:#3370ff;text-decoration:none}

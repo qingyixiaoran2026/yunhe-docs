@@ -18,10 +18,16 @@ type Notice = {
   createdAt: string;
 };
 
-async function fetchNotifications(): Promise<{ notifications: Notice[]; unreadCount: number } | null> {
+type FetchResult =
+  | { ok: true; notifications: Notice[]; unreadCount: number }
+  | { ok: false; unauthorized: boolean };
+
+async function fetchNotifications(): Promise<FetchResult> {
   const response = await fetch("/api/notifications");
-  if (!response.ok) return null;
-  return (await response.json()) as { notifications: Notice[]; unreadCount: number };
+  if (response.status === 401) return { ok: false, unauthorized: true };
+  if (!response.ok) return { ok: false, unauthorized: false };
+  const body = (await response.json()) as { notifications: Notice[]; unreadCount: number };
+  return { ok: true, notifications: body.notifications, unreadCount: body.unreadCount };
 }
 
 export default function NotificationBell() {
@@ -32,18 +38,27 @@ export default function NotificationBell() {
   const [error, setError] = useState("");
   const [marking, setMarking] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  const unauthRef = useRef(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const data = await fetchNotifications();
-      if (!data) {
-        setError("通知加载失败，请稍后重试。");
+      const result = await fetchNotifications();
+      if (!result.ok) {
+        if (result.unauthorized) {
+          unauthRef.current = true;
+          setItems([]);
+          setUnread(0);
+          setError("登录后可查看通知。");
+        } else {
+          setError("通知加载失败，请稍后重试。");
+        }
         return;
       }
-      setItems(data.notifications);
-      setUnread(data.unreadCount);
+      unauthRef.current = false;
+      setItems(result.notifications);
+      setUnread(result.unreadCount);
     } catch {
       setError("网络连接失败，请稍后重试。");
     } finally {
@@ -54,12 +69,17 @@ export default function NotificationBell() {
   useEffect(() => {
     let active = true;
     const poll = () => {
+      if (unauthRef.current) return;
       if (typeof document !== "undefined" && document.hidden) return;
       fetchNotifications()
-        .then((data) => {
-          if (!active || !data) return;
-          setItems(data.notifications);
-          setUnread(data.unreadCount);
+        .then((result) => {
+          if (!active) return;
+          if (!result.ok) {
+            if (result.unauthorized) unauthRef.current = true;
+            return;
+          }
+          setItems(result.notifications);
+          setUnread(result.unreadCount);
           setError("");
         })
         .catch(() => undefined);

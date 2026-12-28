@@ -613,7 +613,7 @@ body .export-choice { border-color: var(--lark-border-light) !important; border-
 body .export-choice:hover { background: #f5f8ff !important; border-color: var(--lark-primary-border) !important; }
 body .export-choice strong { color: var(--lark-text) !important; }
 body .export-status { background: #f5f8ff !important; border-color: var(--lark-primary-border) !important; color: var(--lark-text) !important; border-radius: 6px !important; }
-body .document-find-panel { background: #fff !important; border: 1px solid var(--lark-border-light) !important; border-radius: 8px !important; box-shadow: var(--lark-shadow-pop) !important; color: var(--lark-text) !important; top: 108px !important; }
+body .document-find-panel { background: #fff !important; border: 1px solid var(--lark-border-light) !important; border-radius: 8px !important; box-shadow: var(--lark-shadow-pop) !important; color: var(--lark-text) !important; top: 152px !important; z-index: 47 !important; }
 body .document-find-row > input { border-color: var(--lark-border) !important; border-radius: 6px !important; background: #fff !important; color: var(--lark-text) !important; }
 body .document-find-row > input:focus { border-color: var(--lark-primary) !important; outline: none !important; }
 body .document-find-row > button:hover:not(:disabled) { background: var(--lark-fill) !important; color: var(--lark-text) !important; }
@@ -634,8 +634,8 @@ body .ai-panel .ai-panel-result textarea:focus { border-color: var(--lark-primar
    ========================================================================== */
 body .sheet-app { background: var(--lark-bg) !important; color: var(--lark-text) !important; font-family: var(--lark-font) !important; }
 body .sheet-header { height: 56px !important; background: #fff !important; border-bottom: 1px solid var(--lark-border-light) !important; padding: 0 16px !important; gap: 10px !important; }
-body .sheet-toolbar { top: 56px !important; background: #fff !important; border-bottom: 1px solid var(--lark-border-light) !important; padding: 6px 16px !important; gap: 4px !important; z-index: 18 !important; }
-body .sheet-formula-bar { top: 56px !important; background: #fff !important; border-bottom: 1px solid var(--lark-border-light) !important; padding: 4px 16px !important; }
+body .sheet-toolbar { top: 94px !important; background: #fff !important; border-bottom: 1px solid var(--lark-border-light) !important; padding: 6px 16px !important; gap: 4px !important; z-index: 18 !important; }
+body .sheet-formula-bar { top: 56px !important; z-index: 19 !important; background: #fff !important; border-bottom: 1px solid var(--lark-border-light) !important; padding: 4px 16px !important; }
 body .sheet-back { color: var(--lark-text-2) !important; border-radius: 6px !important; }
 body .sheet-back:hover { background: var(--lark-fill) !important; color: var(--lark-text) !important; }
 body .sheet-logo { width: 32px !important; height: 32px !important; background: #e6f7ef !important; color: #00a870 !important; border-radius: 6px !important; }

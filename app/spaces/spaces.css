@@ -125,9 +125,13 @@
   color: #4d5c6f;
 }
 .spaces-main {
-  max-width: 1220px;
-  margin: 0 auto;
-  padding: 34px 28px 64px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 28px 48px 64px 30px;
+}
+body.messenger-sidepanel .spaces-main {
+  padding-inline-end: 30px;
 }
 .spaces-heading {
   display: flex;
@@ -279,8 +283,8 @@
 }
 .spaces-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 15px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
 }
 .space-card {
   min-width: 0;

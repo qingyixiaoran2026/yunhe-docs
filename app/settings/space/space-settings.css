@@ -49,9 +49,13 @@
   color: #26313d;
 }
 .space-settings-main {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 34px 24px 72px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 28px 48px 72px 28px;
+}
+body.messenger-sidepanel .space-settings-main {
+  padding-inline-end: 28px;
 }
 .space-settings-state {
   min-height: 60vh;
@@ -457,6 +461,73 @@
 .space-danger-confirm button:disabled {
   opacity: 0.65;
   cursor: progress;
+}
+.space-admin-links {
+  margin-top: 18px;
+}
+.space-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.space-admin-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 15px;
+  border: 1px solid #dfe5ee;
+  border-radius: 10px;
+  background: #fafbfd;
+  color: #20252c;
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.space-admin-item:hover {
+  border-color: #b5c7e8;
+  background: #f4f8ff;
+  box-shadow: 0 6px 18px rgba(32, 54, 96, 0.08);
+}
+.space-admin-item > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.space-admin-item strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #212833;
+}
+.space-admin-item small {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #707b8a;
+}
+.space-admin-item > svg:last-child {
+  flex: none;
+  color: #8c96a5;
+}
+.space-admin-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  flex: none;
+}
+.space-admin-icon.ai {
+  background: #eaf1ff;
+  color: #2f6fed;
+}
+.space-admin-icon.sso {
+  background: #e9f6ef;
+  color: #16865c;
+}
+.space-admin-icon.audit {
+  background: #fff3e2;
+  color: #c27616;
 }
 .space-settings-page .spin {
   animation: space-settings-spin 0.9s linear infinite;

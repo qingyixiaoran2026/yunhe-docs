@@ -1286,7 +1286,11 @@ export default function MessengerDock() {
                             " 发消息…（Enter 发送，Shift+Enter 换行）"
                       }
                       onKeyDown={(event) => {
-                        if (event.key === "Enter" && !event.shiftKey) {
+                        if (
+                          event.key === "Enter" &&
+                          !event.shiftKey &&
+                          !event.nativeEvent.isComposing
+                        ) {
                           event.preventDefault();
                           void sendMessage();
                         }

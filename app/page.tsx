@@ -389,17 +389,23 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
     },
     [notify, spaceId]
   );
+  const isSignedIn = Boolean(data);
   useEffect(() => {
     const versionRef = requestVersion;
     queueMicrotask(() => void load());
-    const timer = setInterval(() => void load(true, true), 12000);
     return () => {
-      clearInterval(timer);
       versionRef.current++;
       activeLoad.current?.abort();
       activeLoad.current = null;
     };
   }, [load]);
+  useEffect(() => {
+    if (auth || !isSignedIn) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void load(true, true);
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [auth, isSignedIn, load]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 4500);
@@ -1630,7 +1636,7 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                     )}
                   </div>
                   <div className="global-search-panel-foot">
-                    <span>只搜索当前空间中有权访问的文件</span>
+                    <span>搜索你有权访问的全部空间文档、表格与附件</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1644,7 +1650,7 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
                 </div>
               )}
             </div>
-            <NotificationBell />
+            {data && <NotificationBell />}
             <span className="topbar-divider" />
             {data && (
               <a

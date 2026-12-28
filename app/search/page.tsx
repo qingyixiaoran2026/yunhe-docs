@@ -194,7 +194,7 @@ export default function SearchPage() {
           </ul>
         )}
         <p className="search-note">
-          全文搜索只检索你有权访问的当前团队空间；覆盖在线文档正文、标题与表格单元格。
+          全文搜索会检索你有权访问的全部空间；覆盖在线文档正文、标题、表格单元格与常见附件文本。
         </p>
       </section>
     </main>

@@ -131,6 +131,7 @@ await check("HTTPS 检测、安全响应头与分享页 Referrer-Policy", () => 
   assert.equal(htmlRes.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin");
   assert.match(htmlRes.headers.get("Strict-Transport-Security") || "", /max-age=31536000/);
   assert.match(htmlRes.headers.get("Content-Security-Policy") || "", /frame-ancestors 'none'/);
+  assert.match(htmlRes.headers.get("Content-Security-Policy") || "", /frame-src https:\/\/challenges\.cloudflare\.com blob:;/);
 
   const shareReq = new Request("https://docs.yunhe.workers.dev/share/secret-token");
   const shareRes = applySecurityHeaders(new Response("<html></html>", { headers: { "content-type": "text/html" } }), shareReq);

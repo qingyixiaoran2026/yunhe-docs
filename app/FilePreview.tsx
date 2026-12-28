@@ -309,7 +309,7 @@ function FilePreviewModal({
 
     void (async () => {
       try {
-        const response = await fetch("/api/files/" + file.id, { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/files/" + file.id + "?preview=1", { cache: "no-store", signal: controller.signal });
         if (!response.ok) {
           let reason = "文件加载失败，请稍后重试。";
           if (response.status === 401) reason = "登录状态已失效，请刷新页面后重试。";
@@ -543,7 +543,6 @@ function FilePreviewModal({
                   <ChevronLeft size={24} />
                 </button>
               )}
-              {/* eslint-disable-next-line @next/next/no-img-element -- Blob URL 本地鉴权预览，无法走 next/image 远程优化器 */}
               <img
                 ref={imgRef}
                 className={"file-preview-image" + (dragging ? " is-dragging" : "")}

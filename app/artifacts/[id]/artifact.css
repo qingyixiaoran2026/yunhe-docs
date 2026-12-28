@@ -65,6 +65,7 @@
 .fake-choice{display:grid;place-items:center;width:15px;height:15px;flex:none;border:1px solid #b7c0cc;background:#fff}
 .fake-choice.radio{border-radius:50%}
 .fake-choice.checkbox{border-radius:3px}
+.fake-choice.select{border:0;border-radius:4px;background:#eef2f8;color:#4f688d;font-size:9.5px;font-weight:600}
 .add-option{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;margin-left:21px;padding:4px 5px;border-radius:4px;color:#476fae;font-size:11px}
 .add-option:hover{background:#eff5ff}
 .form-field-type{display:flex;align-items:center;justify-content:flex-end;gap:7px;padding-top:9px;border-top:1px solid #eef1f4}
@@ -97,7 +98,7 @@
 .form-submit{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;margin-top:20px;padding:0 20px;border-radius:6px;background:#2f6fed;color:#fff;font-size:13px;font-weight:600}
 .form-submit:hover{background:#255fd7}
 .form-fill-card>small{display:block;margin-top:10px;color:#929aa6;font-size:10.5px}
-.form-responses{flex:1;overflow:auto;padding:24px max(18px,calc((100% - 920px)/2)) 50px}
+.form-responses{flex:1;overflow:auto;padding:24px max(24px,calc((100% - 1240px)/2)) 50px}
 .form-responses-summary{display:flex;align-items:center;gap:26px;padding:16px 18px;margin-bottom:16px;border:1px solid #e0e5ec;border-radius:8px;background:#fff}
 .form-responses-summary>div{display:flex;align-items:baseline;gap:5px}
 .form-responses-summary strong{font-size:24px;color:#243146;font-weight:650}

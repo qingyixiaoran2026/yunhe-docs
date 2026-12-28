@@ -31,38 +31,53 @@ jobs:
 
     steps:
       - name: Check required Cloudflare secret
+        id: check_secret
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::缺少 GitHub Secret: CLOUDFLARE_API_TOKEN。请到仓库 Settings -> Secrets and variables -> Actions 中新增 CLOUDFLARE_API_TOKEN（需包含 Account: Workers Scripts Edit、D1 Edit、Workers R2 Storage Edit、Account Settings Read 权限）。"
-            exit 1
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::缺少 GitHub Secret: CLOUDFLARE_API_TOKEN。请到仓库 Settings -> Secrets and variables -> Actions 中新增 CLOUDFLARE_API_TOKEN（需包含 Account: Workers Scripts Edit、D1 Edit、Workers R2 Storage Edit、Account Settings Read 权限）。"
+              exit 1
+            fi
+            echo "::notice::未配置 CLOUDFLARE_API_TOKEN，本次 push 跳过自动部署。配置该 Secret 后会自动启用，或本机运行 node scripts/deploy-cloudflare.mjs 手动发布。"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout
+        if: steps.check_secret.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Node.js
+        if: steps.check_secret.outputs.enabled == 'true'
         uses: actions/setup-node@v4
         with:
           node-version-file: ".nvmrc"
           cache: npm
 
       - name: Install dependencies
+        if: steps.check_secret.outputs.enabled == 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: npm ci --no-audit --no-fund
 
       - name: TypeScript check
+        if: steps.check_secret.outputs.enabled == 'true'
         run: node node_modules/typescript/bin/tsc --noEmit --incremental false
 
       - name: Offline unit tests
+        if: steps.check_secret.outputs.enabled == 'true'
         run: npm test
 
       - name: Build production bundle
+        if: steps.check_secret.outputs.enabled == 'true'
         run: npm run build
 
       - name: Run remote D1 migrations and deploy Worker
+        if: steps.check_secret.outputs.enabled == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

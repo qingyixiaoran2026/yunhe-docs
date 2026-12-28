@@ -1,11 +1,12 @@
 /* 全文搜索页 */
 .search-page{min-height:100vh;background:#f5f6f8;color:#252c35;font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif}
-.search-head{max-width:860px;margin:0 auto;padding:22px 24px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.search-head{width:100%;max-width:none;margin:0;padding:20px 48px 18px 28px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+body.messenger-sidepanel .search-head,body.messenger-sidepanel .search-body{padding-inline-end:28px}
 .search-back{display:inline-flex;align-items:center;gap:6px;color:#5f6570;text-decoration:none;font-size:13px}
 .search-box{flex:1;min-width:260px;display:flex;align-items:center;gap:8px;height:42px;padding:0 12px;background:#fff;border:1px solid #dfe3ed;border-radius:9px;box-shadow:0 2px 8px rgba(31,35,41,.04)}
 .search-box input{flex:1;border:0;outline:0;background:transparent;font-size:14px;color:#32353a}
 .search-box button{height:30px;padding:0 14px;border-radius:6px;background:#3370ff;color:#fff;font-size:12px}
-.search-body{max-width:860px;margin:8px auto 0;padding:0 24px 60px}
+.search-body{width:100%;max-width:none;margin:6px 0 0;padding:0 48px 60px 28px}
 .search-body h1{font-size:20px;margin:14px 0 18px;color:#2e3136}
 .search-body h1 span{font-size:12px;color:#9298a3;font-weight:400;margin-left:10px}
 .search-results{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}

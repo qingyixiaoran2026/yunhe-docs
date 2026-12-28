@@ -2,12 +2,16 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
+  ArrowUpRight,
   Check,
   Cloud,
+  FileSearch,
   Folder,
+  KeyRound,
   LoaderCircle,
   Palette,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Users,
   X,
@@ -349,6 +353,75 @@ export default function SpaceSettingsClient() {
                 </div>
               )}
             </form>
+
+            {owner && (
+              <section className="space-settings-card space-admin-links">
+                <div className="space-settings-card-head">
+                  <div>
+                    <h2>空间高级管理</h2>
+                    <p>
+                      配置当前空间的 AI 模型与用量、企业单点登录（OIDC SSO）以及操作与安全审计日志。
+                    </p>
+                  </div>
+                </div>
+                <div className="space-admin-grid">
+                  <a
+                    className="space-admin-item"
+                    href={
+                      "/settings/ai" +
+                      (workspace.personal
+                        ? ""
+                        : "?spaceId=" + encodeURIComponent(workspace.id))
+                    }
+                  >
+                    <span className="space-admin-icon ai">
+                      <Sparkles size={18} />
+                    </span>
+                    <div>
+                      <strong>AI 助手与用量</strong>
+                      <small>配置模型接口、加密密钥并查看调用统计</small>
+                    </div>
+                    <ArrowUpRight size={15} />
+                  </a>
+                  <a
+                    className="space-admin-item"
+                    href={
+                      "/settings/sso" +
+                      (workspace.personal
+                        ? ""
+                        : "?spaceId=" + encodeURIComponent(workspace.id))
+                    }
+                  >
+                    <span className="space-admin-icon sso">
+                      <KeyRound size={18} />
+                    </span>
+                    <div>
+                      <strong>企业 SSO 单点登录</strong>
+                      <small>绑定 OIDC 身份提供方与企业邮箱域名</small>
+                    </div>
+                    <ArrowUpRight size={15} />
+                  </a>
+                  <a
+                    className="space-admin-item"
+                    href={
+                      "/settings/audit" +
+                      (workspace.personal
+                        ? ""
+                        : "?spaceId=" + encodeURIComponent(workspace.id))
+                    }
+                  >
+                    <span className="space-admin-icon audit">
+                      <FileSearch size={18} />
+                    </span>
+                    <div>
+                      <strong>审计后台与日志导出</strong>
+                      <small>检索协作动态与安全事件并导出 CSV</small>
+                    </div>
+                    <ArrowUpRight size={15} />
+                  </a>
+                </div>
+              </section>
+            )}
 
             {!workspace.personal && (
               <section className="space-settings-danger">

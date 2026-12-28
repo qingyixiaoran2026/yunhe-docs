@@ -229,12 +229,19 @@ export default function ArtifactClient({ id }: { id: string }) {
       )}
       {artifact.type === "form" && (
         <FormWorkspace
+          artifactId={artifact.id}
           content={
             draft as Extract<ArtifactContent, { fields: ArtifactField[] }>
           }
           canEdit={artifact.canEdit}
           onChange={change}
-          persist={persist}
+          onSynced={(next, version, updatedAt) => {
+            setDraft(next);
+            setArtifact((current) =>
+              current ? { ...current, version, updatedAt } : current
+            );
+            setSaveState("saved");
+          }}
         />
       )}
       {artifact.type === "mindmap" && (
@@ -298,18 +305,21 @@ const FIELD_TYPES: Array<{ value: ArtifactField["type"]; label: string }> = [
 ];
 
 function FormWorkspace({
+  artifactId,
   content,
   canEdit,
   onChange,
-  persist,
+  onSynced,
 }: {
+  artifactId: string;
   content: FormContent;
   canEdit: boolean;
   onChange: (next: ArtifactContent) => void;
-  persist: (next: ArtifactContent, immediate?: boolean) => Promise<boolean>;
+  onSynced: (next: FormContent, version: number, updatedAt: string) => void;
 }) {
   const [mode, setMode] = useState<FormMode>(canEdit ? "edit" : "fill");
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [submitting, setSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState("");
   const currentMode: FormMode = canEdit
     ? mode
@@ -366,26 +376,36 @@ function FormWorkspace({
         ? answer.join("、")
         : String(answer || "");
     }
-    const next: FormContent = {
-      ...content,
-      responses: [
-        ...content.responses,
-        {
-          id: newId("r"),
-          submittedAt: new Date().toISOString(),
-          by: "空间成员",
-          answers: normalized,
-        },
-      ],
-    };
-    const saved = await persist(next, true);
-    if (!saved) {
-      setSubmitStatus("提交失败，请稍后重试。");
-      return;
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/artifacts/" + artifactId, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: normalized }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        content?: FormContent;
+        version?: number;
+        updatedAt?: string;
+        error?: string;
+      };
+      if (!response.ok || !data.content) {
+        setSubmitStatus(data.error || "提交失败，请稍后重试。");
+        return;
+      }
+      onSynced(
+        data.content,
+        data.version || 1,
+        data.updatedAt || new Date().toISOString()
+      );
+      setAnswers({});
+      setSubmitStatus("已提交，感谢你的填写。");
+    } catch {
+      setSubmitStatus("网络异常，提交失败，请稍后重试。");
+    } finally {
+      setSubmitting(false);
     }
-    onChange(next);
-    setAnswers({});
-    setSubmitStatus("已提交，感谢你的填写。");
   }
 
   function exportCsv() {
@@ -563,12 +583,18 @@ function FormWorkspace({
                     请选择 <span>⌄</span>
                   </div>
                 )}
-                {(field.type === "radio" || field.type === "checkbox") && (
+                {(field.type === "radio" ||
+                  field.type === "checkbox" ||
+                  field.type === "select") && (
                   <div className="form-options">
                     {field.options.map((option, optionIndex) => (
                       <div className="form-option-edit" key={optionIndex}>
                         <span className={"fake-choice " + field.type}>
-                          <i />
+                          {field.type === "select" ? (
+                            optionIndex + 1
+                          ) : (
+                            <i />
+                          )}
                         </span>
                         <input
                           aria-label={"选项 " + (optionIndex + 1)}

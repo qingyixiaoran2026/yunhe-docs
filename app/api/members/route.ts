@@ -16,9 +16,10 @@ import { sendSystemNotice } from "@/app/server/assistant";
 export const dynamic = "force-dynamic";
 
 // 当前空间的成员列表，用于评论 @ 提及。
-export async function GET() {
+export async function GET(request: Request) {
   return api(async () => {
-    const ctx = await context();
+    const spaceId = optionalSpaceId(new URL(request.url).searchParams.get("spaceId"));
+    const ctx = await context(undefined, spaceId);
     const rows = await ctx.db
       .prepare(
         "SELECT u.id, u.name, u.email, u.username, u.avatar_style AS avatarStyle, u.avatar_key AS avatarKey, m.role FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, m.joined_at LIMIT 200"

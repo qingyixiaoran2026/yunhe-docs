@@ -763,9 +763,12 @@ function DocumentView({
   useEffect(() => {
     if (!commentOpen || !sync.ready) return;
     let active = true;
+    const memberUrl = sync.workspaceId
+      ? `/api/members?spaceId=${encodeURIComponent(sync.workspaceId)}`
+      : `/api/members`;
     apiRequest<{
       members: { id: string; name: string; email: string; role: string }[];
-    }>(`/api/members`)
+    }>(memberUrl)
       .then((rows) => {
         if (active) setMembers(rows.members);
       })
@@ -773,7 +776,7 @@ function DocumentView({
     return () => {
       active = false;
     };
-  }, [commentOpen, sync.ready]);
+  }, [commentOpen, sync.ready, sync.workspaceId]);
   useEffect(() => {
     if (!share) return;
     const close = (e: KeyboardEvent) => {
@@ -2358,10 +2361,10 @@ function DocumentView({
                             onClick={() => {
                               setComment(
                                 (current) =>
-                                  (current.endsWith(" ") || !current
+                                  current +
+                                  (!current || current.endsWith(" ")
                                     ? ""
                                     : " ") +
-                                  current +
                                   "@" +
                                   item.name +
                                   " "
