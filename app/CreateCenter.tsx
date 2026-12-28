@@ -263,9 +263,9 @@ function PreviewArt({
           <i />
           <span />
         </div>
-        <button type="button" tabIndex={-1}>
+        <span className="cc-preview-form-submit" aria-hidden="true">
           提交
-        </button>
+        </span>
       </div>
     );
   }
@@ -444,13 +444,37 @@ export default function CreateCenter({
     setNav(id);
   }
 
+  function resolveTemplateName(kind: DetailKind, item: Template) {
+    const defaultForTemplate =
+      item.id === "blank" ? DEFAULT_NAME[kind] : item.label;
+    const prevTemplates =
+      kind !== "folder"
+        ? CREATION_TYPES.find((t) => t.id === kind)?.templates || []
+        : [];
+    const isAutoName =
+      !name.trim() ||
+      name === DEFAULT_NAME[kind] ||
+      prevTemplates.some((t) => t.label === name);
+    return isAutoName ? defaultForTemplate : name;
+  }
+
+  async function performCreate(
+    kind: DetailKind,
+    targetName: string,
+    targetTemplate: string
+  ) {
+    const trimmed = targetName.trim();
+    if (busy || !trimmed) return;
+    if (kind === "document") await onCreateDocument(trimmed, targetTemplate);
+    else if (kind === "sheet") await onCreateSheet(trimmed, targetTemplate);
+    else if (kind === "folder") await onCreateFolder(trimmed);
+    else await onCreateArtifact(kind, trimmed, targetTemplate);
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!detail || busy || !name.trim()) return;
-    if (detail === "document") await onCreateDocument(name.trim(), template);
-    else if (detail === "sheet") await onCreateSheet(name.trim(), template);
-    else if (detail === "folder") await onCreateFolder(name.trim());
-    else await onCreateArtifact(detail, name.trim(), template);
+    if (!detail) return;
+    await performCreate(detail, name, template);
   }
 
   if (!open) return null;
@@ -559,150 +583,171 @@ export default function CreateCenter({
             </div>
           </nav>
 
-          <main className="cc-main">
+          <main className={"cc-main" + (detail ? " is-detail" : "")}>
             {detail ? (
               <form className="cc-detail" onSubmit={submit}>
-                <button
-                  type="button"
-                  className="cc-back"
-                  onClick={() => {
-                    setDetail(null);
-                    setNav("recommend");
-                  }}
-                >
-                  <ArrowLeft size={15} />
-                  返回全部类型
-                </button>
-                <div className="cc-detail-grid">
-                  <div className="cc-detail-form">
-                    <div className="cc-detail-title">
-                      <span className={"cc-type-icon tone-" + detail}>
-                        <TypeIcon type={detail} />
-                      </span>
-                      <div>
-                        <span>{detail === "folder" ? "整理文件" : "新建"}</span>
-                        <h3>{TYPE_LABEL[detail]}</h3>
-                      </div>
-                    </div>
-                    <p className="cc-detail-desc">
-                      {activeType?.description ||
-                        "创建一个文件夹，把同一项目的文件放在一起，后续可以随时移动和重命名。"}
-                    </p>
-                    <label className="cc-name-field">
-                      <span>{detail === "folder" ? "文件夹名称" : "名称"}</span>
-                      <input
-                        ref={inputRef}
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        maxLength={180}
-                        placeholder={"请输入" + TYPE_LABEL[detail] + "名称"}
-                        required
-                      />
-                    </label>
-                    {activeType && (
-                      <div className="cc-template-picker">
-                        <div className="cc-field-heading">
-                          <span>选择模板</span>
-                          <small>
-                            {activeType.templates.length} 个可用模板
-                          </small>
+                <div className="cc-detail-scroll">
+                  <button
+                    type="button"
+                    className="cc-back"
+                    onClick={() => {
+                      setDetail(null);
+                      setNav("recommend");
+                    }}
+                  >
+                    <ArrowLeft size={15} />
+                    返回全部类型
+                  </button>
+                  <div className="cc-detail-grid">
+                    <div className="cc-detail-form">
+                      <div className="cc-detail-title">
+                        <span className={"cc-type-icon tone-" + detail}>
+                          <TypeIcon type={detail} />
+                        </span>
+                        <div>
+                          <span>
+                            {detail === "folder" ? "整理文件" : "新建"}
+                          </span>
+                          <h3>{TYPE_LABEL[detail]}</h3>
                         </div>
-                        <div className="cc-template-options">
-                          {activeType.templates.map((item) => (
-                            <button
-                              type="button"
-                              key={item.id}
-                              className={template === item.id ? "selected" : ""}
-                              onClick={() => {
-                                setTemplate(item.id);
-                                if (name === DEFAULT_NAME[detail])
-                                  setName(
-                                    item.label === "空白文档" ||
-                                      item.label === "空白表格"
-                                      ? DEFAULT_NAME[detail]
-                                      : item.label
+                      </div>
+                      <p className="cc-detail-desc">
+                        {activeType?.description ||
+                          "创建一个文件夹，把同一项目的文件放在一起，后续可以随时移动和重命名。"}
+                      </p>
+                      <label className="cc-name-field">
+                        <span>
+                          {detail === "folder" ? "文件夹名称" : "名称"}
+                        </span>
+                        <input
+                          ref={inputRef}
+                          value={name}
+                          onChange={(event) => setName(event.target.value)}
+                          maxLength={180}
+                          placeholder={"请输入" + TYPE_LABEL[detail] + "名称"}
+                          required
+                        />
+                      </label>
+                      {activeType && (
+                        <div className="cc-template-picker">
+                          <div className="cc-field-heading">
+                            <span>选择模板</span>
+                            <small>
+                              {activeType.templates.length} 个可用模板 ·
+                              双击可直接创建
+                            </small>
+                          </div>
+                          <div className="cc-template-options">
+                            {activeType.templates.map((item) => (
+                              <button
+                                type="button"
+                                key={item.id}
+                                className={
+                                  template === item.id ? "selected" : ""
+                                }
+                                onClick={() => {
+                                  setTemplate(item.id);
+                                  setName(resolveTemplateName(detail, item));
+                                }}
+                                onDoubleClick={() => {
+                                  const nextName = resolveTemplateName(
+                                    detail,
+                                    item
                                   );
-                              }}
-                            >
-                              <span className="cc-option-thumb">
-                                <PreviewArt
-                                  type={detail as TypeId}
-                                  template={item.id}
-                                  compact
-                                />
-                              </span>
-                              <span>
-                                <strong>{item.label}</strong>
-                                <small>{item.hint}</small>
-                              </span>
-                              {template === item.id && (
-                                <i>
-                                  <Check size={11} />
-                                </i>
-                              )}
-                            </button>
-                          ))}
+                                  setTemplate(item.id);
+                                  setName(nextName);
+                                  void performCreate(detail, nextName, item.id);
+                                }}
+                              >
+                                <span className="cc-option-thumb">
+                                  <PreviewArt
+                                    type={detail as TypeId}
+                                    template={item.id}
+                                    compact
+                                  />
+                                </span>
+                                <span>
+                                  <strong>{item.label}</strong>
+                                  <small>{item.hint}</small>
+                                </span>
+                                {template === item.id && (
+                                  <i>
+                                    <Check size={11} />
+                                  </i>
+                                )}
+                              </button>
+                            ))}
+                          </div>
                         </div>
+                      )}
+                    </div>
+                    <div className="cc-detail-preview">
+                      <span className="cc-preview-label">效果预览</span>
+                      <div className={"cc-preview-stage tone-" + detail}>
+                        <PreviewArt type={detail} template={template} />
                       </div>
-                    )}
-                    <div className="cc-detail-actions">
-                      <button
-                        type="button"
-                        className="cc-secondary"
-                        onClick={() => {
-                          setDetail(null);
-                          setNav("recommend");
-                        }}
-                        disabled={busy}
-                      >
-                        取消
-                      </button>
-                      <button
-                        type="submit"
-                        className="cc-primary"
-                        disabled={busy || !name.trim()}
-                      >
-                        {busy ? (
-                          <LoaderCircle size={16} className="spin" />
-                        ) : (
-                          <Plus size={16} />
-                        )}
-                        创建并打开
-                      </button>
+                      <div className="cc-preview-copy">
+                        <strong>
+                          {detail === "folder"
+                            ? "把同一项目的资料收在一起"
+                            : activeTemplate?.label || TYPE_LABEL[detail]}
+                        </strong>
+                        <p>
+                          {detail === "folder"
+                            ? "文件夹可以包含在线文档、表格、画布和上传的文件，团队成员会按空间权限访问。"
+                            : activeTemplate?.hint ||
+                              "创建后可随时修改名称和内容。"}
+                        </p>
+                      </div>
+                      <ul className="cc-preview-points">
+                        <li>
+                          <Check size={14} />
+                          自动保存到当前团队空间
+                        </li>
+                        <li>
+                          <Check size={14} />
+                          可设置协作权限与分享
+                        </li>
+                        <li>
+                          <Check size={14} />
+                          支持电脑与手机浏览器
+                        </li>
+                      </ul>
                     </div>
                   </div>
-                  <div className="cc-detail-preview">
-                    <span className="cc-preview-label">效果预览</span>
-                    <div className={"cc-preview-stage tone-" + detail}>
-                      <PreviewArt type={detail} template={template} />
-                    </div>
-                    <div className="cc-preview-copy">
-                      <strong>
-                        {detail === "folder"
-                          ? "把同一项目的资料收在一起"
-                          : activeTemplate?.label || TYPE_LABEL[detail]}
-                      </strong>
-                      <p>
-                        {detail === "folder"
-                          ? "文件夹可以包含在线文档、表格、画布和上传的文件，团队成员会按空间权限访问。"
-                          : activeTemplate?.hint ||
-                            "创建后可随时修改名称和内容。"}
-                      </p>
-                    </div>
-                    <ul className="cc-preview-points">
-                      <li>
-                        <Check size={14} />
-                        自动保存到当前团队空间
-                      </li>
-                      <li>
-                        <Check size={14} />
-                        可设置协作权限与分享
-                      </li>
-                      <li>
-                        <Check size={14} />
-                        支持电脑与手机浏览器
-                      </li>
-                    </ul>
+                </div>
+                <div className="cc-detail-actions">
+                  <span className="cc-detail-summary">
+                    {activeTemplate
+                      ? `已选模板：${activeTemplate.label}`
+                      : parentName
+                      ? `将创建在「${parentName}」`
+                      : "将创建在当前工作空间"}
+                  </span>
+                  <div className="cc-detail-buttons">
+                    <button
+                      type="button"
+                      className="cc-secondary"
+                      onClick={() => {
+                        setDetail(null);
+                        setNav("recommend");
+                      }}
+                      disabled={busy}
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="submit"
+                      className="cc-primary"
+                      disabled={busy || !name.trim()}
+                    >
+                      {busy ? (
+                        <LoaderCircle size={16} className="spin" />
+                      ) : (
+                        <Plus size={16} />
+                      )}
+                      创建并打开
+                    </button>
                   </div>
                 </div>
               </form>
