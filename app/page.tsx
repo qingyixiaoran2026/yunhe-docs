@@ -5,7 +5,14 @@ import FilePreview, { previewModeFor } from "./FilePreview";
 import NotificationBell from "./NotificationBell";
 import CreateCenter from "./CreateCenter";
 import TeamDialog from "./TeamDialog";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -273,7 +280,27 @@ function Avatar({
     </span>
   );
 }
+function subscribeContactsActive(onStoreChange: () => void) {
+  window.addEventListener("yunhe:messenger-state", onStoreChange);
+  return () =>
+    window.removeEventListener("yunhe:messenger-state", onStoreChange);
+}
+function getContactsActiveSnapshot() {
+  return (
+    document.body.classList.contains("messenger-contacts-module") ||
+    document.body.classList.contains("messenger-expanded") ||
+    document.body.classList.contains("messenger-full")
+  );
+}
+function getContactsActiveServerSnapshot() {
+  return false;
+}
 export default function Home({ spaceId }: { spaceId?: string } = {}) {
+  const contactsActive = useSyncExternalStore(
+    subscribeContactsActive,
+    getContactsActiveSnapshot,
+    getContactsActiveServerSnapshot
+  );
   const [data, setData] = useState<State | null>(null),
     [auth, setAuth] = useState(false),
     [loading, setLoading] = useState(true),
@@ -644,6 +671,8 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
     window.location.reload();
   }
   function team() {
+    window.dispatchEvent(new CustomEvent("yunhe:leave-contacts"));
+    setMobile(false);
     if (!login()) setDialog({ kind: "team" });
   }
   function create() {
@@ -1434,7 +1463,9 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
           {navs.map((n) => (
             <button
               key={n.id}
-              className={"nav-item " + (nav === n.id ? "active" : "")}
+              className={
+                "nav-item " + (!contactsActive && nav === n.id ? "active" : "")
+              }
               onClick={() => navigate(n.id)}
             >
               <n.icon size={19} strokeWidth={1.7} />
@@ -1442,14 +1473,17 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
             </button>
           ))}
           <button
-            className="nav-item friends-nav-item"
-            onClick={() =>
+            className={
+              "nav-item friends-nav-item " + (contactsActive ? "active" : "")
+            }
+            onClick={() => {
+              setMobile(false);
               window.dispatchEvent(
                 new CustomEvent("yunhe:messenger", {
                   detail: { open: true, view: "list", contactsPage: true },
                 })
-              )
-            }
+              );
+            }}
           >
             <MessageSquare size={19} strokeWidth={1.7} />
             <span>联系人</span>

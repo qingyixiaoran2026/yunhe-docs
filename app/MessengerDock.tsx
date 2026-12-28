@@ -258,12 +258,19 @@ export default function MessengerDock() {
         setContactsModule(false);
         return;
       }
-      setMode((current) => (current === "closed" ? "expanded" : current));
-      if (detail.contactsPage !== false) setContactsModule(true);
+      if (detail.contactsPage !== false) {
+        setMode("expanded");
+        setContactsModule(true);
+      } else {
+        setMode((current) => (current === "closed" ? "expanded" : current));
+      }
       if (detail.view) setView(detail.view);
       void refreshFriends(searchQuery.trim());
     };
-    const leaveContacts = () => setContactsModule(false);
+    const leaveContacts = () => {
+      setContactsModule(false);
+      setMode((current) => (current === "compact" ? "compact" : "closed"));
+    };
     window.addEventListener("yunhe:messenger", open);
     window.addEventListener("yunhe:leave-contacts", leaveContacts);
     return () => {
@@ -335,6 +342,15 @@ export default function MessengerDock() {
     document.body.classList.toggle("messenger-full", mode === "full");
     document.body.classList.toggle("messenger-home", pathname === "/");
     root.classList.toggle("messenger-active", mode !== "closed");
+    window.dispatchEvent(
+      new CustomEvent("yunhe:messenger-state", {
+        detail: {
+          open: mode !== "closed",
+          contactsActive:
+            mode === "expanded" || mode === "full" || contactsModule,
+        },
+      })
+    );
     return () => {
       document.body.classList.remove(
         "messenger-active",
@@ -346,6 +362,11 @@ export default function MessengerDock() {
         "messenger-home"
       );
       root.classList.remove("messenger-active");
+      window.dispatchEvent(
+        new CustomEvent("yunhe:messenger-state", {
+          detail: { open: false, contactsActive: false },
+        })
+      );
     };
   }, [mode, contactsModule, pathname]);
 
@@ -649,9 +670,11 @@ export default function MessengerDock() {
                   mode === "compact" ? "展开到右侧区域" : "缩到最右侧"
                 }
                 title={mode === "compact" ? "展开到侧栏右侧区域" : "缩到最右侧"}
-                onClick={() =>
-                  setMode(mode === "compact" ? "expanded" : "compact")
-                }
+                onClick={() => {
+                  const next = mode === "compact" ? "expanded" : "compact";
+                  setMode(next);
+                  setContactsModule(next !== "compact");
+                }}
               >
                 {mode === "compact" ? (
                   <PanelLeftOpen size={17} />
@@ -663,7 +686,11 @@ export default function MessengerDock() {
                 type="button"
                 aria-label={mode === "full" ? "退出全屏" : "全屏"}
                 title={mode === "full" ? "退出全屏" : "全屏"}
-                onClick={() => setMode(mode === "full" ? "expanded" : "full")}
+                onClick={() => {
+                  const next = mode === "full" ? "expanded" : "full";
+                  setMode(next);
+                  setContactsModule(true);
+                }}
               >
                 {mode === "full" ? (
                   <Minimize2 size={17} />
