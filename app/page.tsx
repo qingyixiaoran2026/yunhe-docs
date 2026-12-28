@@ -1,7 +1,7 @@
 "use client";
 import "./home.css";
 import "./file-preview.css";
-import FilePreview from "./FilePreview";
+import FilePreview, { previewModeFor } from "./FilePreview";
 import NotificationBell from "./NotificationBell";
 import CreateCenter from "./CreateCenter";
 import TeamDialog from "./TeamDialog";
@@ -2623,7 +2623,22 @@ export default function Home({ spaceId }: { spaceId?: string } = {}) {
         </div>
       )}
 
-      {preview && <FilePreview file={preview} onClose={closePreview} />}
+      {preview && (
+        <FilePreview
+          file={preview}
+          items={visible.filter(
+            (item) =>
+              !item.trashed &&
+              item.kind === "file" &&
+              previewModeFor(item) === "image"
+          )}
+          onSelect={(next) => {
+            const found = visible.find((item) => item.id === next.id);
+            if (found) setPreview(found);
+          }}
+          onClose={closePreview}
+        />
+      )}
       {dialog && dialog.kind !== "team" && (
         <div
           className="modal-overlay"

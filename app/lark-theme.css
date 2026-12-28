@@ -799,9 +799,9 @@ body .share-password-form input { border: 1px solid var(--lark-border) !importan
 body .share-password-form button { border-radius: 6px !important; background: var(--lark-primary) !important; }
 body .share-password-form button:hover { background: var(--lark-primary-hover) !important; }
 
-body .file-preview-layer { background: rgba(31, 35, 41, .5) !important; backdrop-filter: none !important; }
-body .file-preview-dialog { border: 1px solid var(--lark-border-light) !important; border-radius: 10px !important; box-shadow: var(--lark-shadow-pop) !important; }
-body .file-preview-head { border-bottom-color: var(--lark-border-light) !important; }
+body .file-preview-layer:not(.mode-image) { background: rgba(31, 35, 41, .5) !important; backdrop-filter: none !important; }
+body .file-preview-dialog:not(.mode-image) { border: 1px solid var(--lark-border-light) !important; border-radius: 10px !important; box-shadow: var(--lark-shadow-pop) !important; }
+body .file-preview-head:not(.mode-image) { border-bottom-color: var(--lark-border-light) !important; }
 body .file-preview-type { border-radius: 6px !important; }
 
 body .ai-settings-page { background: var(--lark-bg) !important; color: var(--lark-text) !important; font-family: var(--lark-font) !important; }
